@@ -33,8 +33,13 @@ class AndroidDynamicLiveModelContractTests(unittest.TestCase):
                         "Persist the selected model ID only while the keyring snapshot still matches")
         self.assertTrue("model.displayName() + \" (\" + model.id() + \")\"" in picker,
                         "The picker must expose the provider display name and stable model ID")
-        self.assertTrue("liveModelButton.setEnabled(keys.hasKey())" in main,
-                        "Do not offer catalog lookup before a key has been stored")
+        self.assertIn("liveModelButton.setEnabled(true)", main,
+                      "Allow selecting a provider even when no Gemini key is stored")
+        self.assertIn("liveModelButton.setOnClickListener(view -> chooseLiveProvider(liveModelButton))", main,
+                      "The settings control must open the shared provider picker")
+        self.assertLess(chooser.index("if (keySnapshot.isEmpty())"),
+                        chooser.index("fetchCommonModels(keySnapshot)"),
+                        "Do not request the dynamic Gemini model catalog without an API key")
 
     def test_selected_model_flows_from_settings_to_the_production_websocket_setup(self) -> None:
         main = (APP / "MainActivity.java").read_text(encoding="utf-8")

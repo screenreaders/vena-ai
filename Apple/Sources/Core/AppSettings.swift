@@ -1,4 +1,5 @@
 import Foundation
+import VenaLiveCore
 
 final class AppSettingsBundleToken: NSObject {}
 
@@ -77,6 +78,9 @@ struct AppSettings: Codable, Equatable, Sendable {
     var systemInstructionEnabled = true
     var greeting: String
     var liveModelName: String
+    var liveProviderID: Int32
+    var qwenRegion = ""
+    var qwenWorkspace = ""
     var voiceName = ""
     var localTtsVoiceIdentifier: String?
     var echoProtection = false
@@ -104,7 +108,7 @@ struct AppSettings: Codable, Equatable, Sendable {
     ]
 
     private enum CodingKeys: String, CodingKey {
-        case languageCode, systemInstruction, systemInstructionEnabled, greeting, liveModelName, voiceName, localTtsVoiceIdentifier, echoProtection, shakeEnabled, shakeSensitivity
+        case languageCode, systemInstruction, systemInstructionEnabled, greeting, liveModelName, liveProviderID, qwenRegion, qwenWorkspace, voiceName, localTtsVoiceIdentifier, echoProtection, shakeEnabled, shakeSensitivity
         case globalMicrophoneShortcut, globalCameraShortcut, globalScreenShortcut, globalHangUpShortcut
         case globalPhotoShortcut, cameraFrameQuality, phoneCameraFrameQuality, metaCameraFrameQuality
         case automaticCameraSource, localTtsEnabled, localTtsSpeedPercent, localTtsVolumePercent
@@ -116,7 +120,7 @@ struct AppSettings: Codable, Equatable, Sendable {
         systemInstruction = Self.defaultSystemInstruction(for: languageCode)
         greeting = Self.defaultGreeting(for: languageCode)
         liveModelName = "gemini-4-live"
-    }
+        liveProviderID = VENA_LIVE_PROVIDER_GEMINI
 
     init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
@@ -133,6 +137,10 @@ struct AppSettings: Codable, Equatable, Sendable {
         systemInstructionEnabled = try values.decodeIfPresent(Bool.self, forKey: .systemInstructionEnabled) ?? true
         greeting = try values.decodeIfPresent(String.self, forKey: .greeting) ?? Self.defaultGreeting(for: languageCode)
         liveModelName = try values.decodeIfPresent(String.self, forKey: .liveModelName) ?? "gemini-4-live"
+        let decodedProvider = try values.decodeIfPresent(Int32.self, forKey: .liveProviderID) ?? LiveProviderCatalog.providerID(for: liveModelName)
+        liveProviderID = LiveProviderCatalog.providers.contains(where: { $0.id == decodedProvider }) ? decodedProvider : VENA_LIVE_PROVIDER_INVALID
+        qwenRegion = try values.decodeIfPresent(String.self, forKey: .qwenRegion) ?? ""
+        qwenWorkspace = try values.decodeIfPresent(String.self, forKey: .qwenWorkspace) ?? ""
         voiceName = try values.decodeIfPresent(String.self, forKey: .voiceName) ?? ""
         localTtsVoiceIdentifier = try values.decodeIfPresent(String.self, forKey: .localTtsVoiceIdentifier)
         echoProtection = try values.decodeIfPresent(Bool.self, forKey: .echoProtection) ?? false

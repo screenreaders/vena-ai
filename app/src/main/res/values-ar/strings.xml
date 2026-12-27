@@ -95,6 +95,7 @@
     <string name="camera_enable">تشغيل الكاميرا</string>
     <string name="camera_disable">إيقاف الكاميرا</string>
     <string name="camera_error">الكاميرا المحددة غير متاحة.</string>
+    <string name="camera_switched_to_phone">كاميرا Meta غير متاحة. تم التبديل إلى كاميرا الهاتف.</string>
     <string name="lens_back">الكاميرا الخلفية</string>
     <string name="lens_front">الكاميرا الأمامية</string>
     <string name="permission_mic">اسمح بالوصول إلى الميكروفون في إعدادات Android للتحدث مع Gemini.</string>
@@ -230,4 +231,14 @@
     <string name="local_tts_speed_value">سرعة الكلام: %1$d%%</string>
     <string name="local_tts_volume">مستوى الصوت المحلي</string>
     <string name="local_tts_volume_value">مستوى صوت الكلام: %1$d%%</string>
+    <string name="settings_live_provider">موفّر البث المباشر</string>
+    <string name="settings_qwen_config_info">تُستخدم الحقول التالية فقط عند اختيار Qwen. ولا يزال يلزم وسيط موثوق للرموز؛ ستبقى المكالمات محظورة بدونه.</string>
+    <string name="settings_qwen_region">منطقة Qwen</string>
+    <string name="settings_qwen_workspace">معرّف مساحة عمل Qwen</string>
+    <string name="live_provider_unrecognized">إعدادات موفّر الخدمة غير معروفة. لم تبدأ المكالمة.</string>
+    <string name="live_provider_gemini_ready">%1$s جاهز. ستُطلب أذونات الوسائط في Android عند الحاجة.</string>
+    <string name="live_provider_call_blocked">لم يتم ربط وسيط الرموز أو الإعدادات المطلوبة. لم تبدأ المكالمة.</string>
+    <string name="live_provider_broker_required">%1$s: لم يتم ربط وسيط الرموز أو الإعدادات المطلوبة. لم تبدأ المكالمة.</string>
+    <string name="live_provider_region_required">أدخل منطقة Qwen قبل بدء المكالمة.</string>
+    <string name="live_provider_workspace_required">أدخل معرّف مساحة عمل Qwen قبل بدء المكالمة.</string>
 </resources>

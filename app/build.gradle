@@ -78,6 +78,7 @@ android {
 
 dependencies {
     implementation 'com.squareup.okhttp3:okhttp:4.12.0'
+    implementation 'io.github.webrtc-sdk:android:150.7871.10'
     implementation project(':meta-wearables')
     androidTestImplementation 'com.squareup.okhttp3:mockwebserver:4.12.0'
     androidTestImplementation 'com.squareup.okhttp3:okhttp-tls:4.12.0'
@@ -102,6 +103,12 @@ def hostJavaHome = file(System.getProperty('java.home'))
 tasks.register('compileHostArchiveJni', Exec) {
     inputs.files(
             file('src/main/cpp/portable_archive_jni.c'),
+            file('src/main/cpp/vena_live_provider_jni.c'),
+            file('src/main/cpp/vena_camera_source_policy_jni.c'),
+            rootProject.file('core/live/vena_camera_source_policy.c'),
+            rootProject.file('core/live/include/vena_camera_source_policy.h'),
+            rootProject.file('core/live/vena_live_provider_catalog.c'),
+            rootProject.file('core/live/include/vena_live_provider_catalog.h'),
             rootProject.file('core/archive/vena_archive_policy.c'),
             rootProject.file('core/archive/include/vena_archive_policy.h'),
             rootProject.file('core/live/vena_live_api_key_failover_policy.c'),
@@ -122,6 +129,10 @@ tasks.register('compileHostArchiveJni', Exec) {
              '-I', new File(hostJavaHome, 'include').absolutePath,
              '-I', new File(hostJavaHome, "include/${hostJniPlatform}").absolutePath,
              file('src/main/cpp/portable_archive_jni.c').absolutePath,
+             file('src/main/cpp/vena_live_provider_jni.c').absolutePath,
+             file('src/main/cpp/vena_camera_source_policy_jni.c').absolutePath,
+             rootProject.file('core/live/vena_camera_source_policy.c').absolutePath,
+             rootProject.file('core/live/vena_live_provider_catalog.c').absolutePath,
              rootProject.file('core/archive/vena_archive_policy.c').absolutePath,
              rootProject.file('core/live/vena_live_api_key_failover_policy.c').absolutePath,
              rootProject.file('core/live/vena_live_video_model_policy.c').absolutePath,
@@ -133,6 +144,12 @@ tasks.withType(Test).configureEach {
             rootProject.file('core/live/tests/api_key_failover_policy_cases.csv').absolutePath
     systemProperty 'vena.live.videoModelCaseFile',
             rootProject.file('core/live/tests/video_model_policy_cases.csv').absolutePath
+    systemProperty 'vena.live.providerReadinessCaseFile',
+            rootProject.file('core/live/tests/provider_start_readiness_cases.csv').absolutePath
+    systemProperty 'vena.live.cameraSourceCaseFile',
+            rootProject.file('core/live/tests/camera_source_policy_cases.csv').absolutePath
+    systemProperty 'vena.live.cameraFrameFreshnessCaseFile',
+            rootProject.file('core/live/tests/camera_frame_freshness_cases.csv').absolutePath
     dependsOn tasks.named('compileHostArchiveJni')
     def existingLibraryPath = System.getProperty('java.library.path', '')
     systemProperty 'java.library.path', [hostJniDirectory.absolutePath, existingLibraryPath]

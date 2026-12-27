@@ -97,6 +97,50 @@ final class GeminiLiveModelCatalogTests: XCTestCase {
         XCTAssertEqual(requested.count, 2)
     }
 
+    func testSharedProviderCatalogResolvesExactModelsAndMetadata() {
+        XCTAssertEqual(LiveProviderCatalog.providerID(for: "gpt-live-1.2"), VENA_LIVE_PROVIDER_OPENAI)
+        XCTAssertEqual(LiveProviderCatalog.providerID(for: "qwen3.8-omni-flash-realtime"), VENA_LIVE_PROVIDER_QWEN)
+        XCTAssertEqual(LiveProviderCatalog.providerID(for: "gemini-4-live"), VENA_LIVE_PROVIDER_GEMINI)
+        XCTAssertEqual(LiveProviderCatalog.providerID(for: "unknown"), VENA_LIVE_PROVIDER_INVALID)
+        XCTAssertTrue(LiveProviderCatalog.supports(providerID: VENA_LIVE_PROVIDER_OPENAI, model: "gpt-live-1.2"))
+        XCTAssertFalse(LiveProviderCatalog.supports(providerID: VENA_LIVE_PROVIDER_OPENAI, model: "gpt-live-1.2 "))
+        XCTAssertEqual(LiveProviderCatalog.providers.count, 3)
+    }
+
+    func testProviderReadinessMatchesSharedCanonicalCases() throws {
+        guard let url = Bundle(for: Self.self).url(
+            forResource: "provider_start_readiness_cases", withExtension: "csv") else {
+            XCTFail("Canonical provider readiness corpus is missing from the test bundle")
+            return
+        }
+        let lines = try String(contentsOf: url, encoding: .utf8).split(whereSeparator: \.isNewline)
+        XCTAssertEqual(lines.first, "case_id,provider,model_hex,facts,expected")
+        var caseIDs: [String] = []
+        for line in lines.dropFirst() {
+            let fields = line.split(separator: ",", omittingEmptySubsequences: false)
+            XCTAssertEqual(fields.count, 5)
+            guard fields.count == 5,
+                  let providerID = Int32(String(fields[1])),
+                  let facts = UInt32(String(fields[3])),
+                  let expected = Int32(String(fields[4])) else { continue }
+            caseIDs.append(String(fields[0]))
+            let actual = LiveProviderCatalog.startStatus(
+                providerID: providerID,
+                modelUTF8: decodeHex(String(fields[2])),
+                hasAPIKey: facts & UInt32(VENA_LIVE_RUNTIME_HAS_API_KEY) != 0,
+                hasBroker: facts & UInt32(VENA_LIVE_RUNTIME_HAS_BROKER) != 0,
+                hasRegion: facts & UInt32(VENA_LIVE_RUNTIME_HAS_REGION) != 0,
+                hasWorkspace: facts & UInt32(VENA_LIVE_RUNTIME_HAS_WORKSPACE) != 0
+            )
+            XCTAssertEqual(actual, expected, String(fields[0]))
+        }
+        XCTAssertEqual(caseIDs, [
+            "GEMINI_NO_KEY", "GEMINI_READY", "OPENAI_NO_BROKER", "OPENAI_READY", "QWEN_NO_BROKER",
+            "QWEN_NO_REGION", "QWEN_NO_WORKSPACE", "QWEN_READY", "INVALID_PROVIDER",
+            "MODEL_MISMATCH", "EMBEDDED_NUL", "EMPTY_MODEL"
+        ])
+    }
+
     func testHTTPAndMalformedErrorsDoNotExposeSecret() async {
         for status in [401, 402, 429, 500] {
             let payload = #"{"error":"synthetic-secret"}"#

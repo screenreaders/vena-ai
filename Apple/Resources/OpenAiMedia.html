@@ -1,0 +1,38 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' blob:; worker-src blob:; media-src blob:">
+<script>
+"use strict";
+const host = globalThis.chrome?.webview ?? {
+  postMessage(message) { globalThis.webkit?.messageHandlers?.liveMedia?.postMessage(message); },
+  addEventListener(_type, listener) { globalThis.receiveLiveMedia = data => listener({ data }); }
+};
+const tell = (kind, fields = {}) => host.postMessage({ kind, ...fields });
+let pc, dc, audioContext, microphone, micBus, micSender, audioToken = 0;
+let video, canvas, picture, videoTrack, videoToken = 0, videoAttached = false, painting = false, pendingFrame;
+let ready = false, closing = false, cleaned = false, closeTimer, remoteAudio, reporter;
+const pcmWorklet = `class P extends AudioWorkletProcessor { constructor(){super();this.b=new Int16Array(960);this.i=0;this.p=0} process(inputs){const x=inputs[0]?.[0];if(!x)return true;for(const v of x){this.p=Math.max(this.p,Math.abs(v));this.b[this.i++]=Math.max(-32768,Math.min(32767,Math.round(v*32768)));if(this.i===960){if(this.p>.0005)this.port.postMessage(this.b.buffer,[this.b.buffer]);this.b=new Int16Array(960);this.i=0;this.p=0}}return true}};registerProcessor('vena-pcm',P);`;
+async function open(){
+ audioContext=new AudioContext({sampleRate:24000,latencyHint:'interactive'});
+ const u=URL.createObjectURL(new Blob([pcmWorklet],{type:'application/javascript'}));try{await audioContext.audioWorklet.addModule(u)}finally{URL.revokeObjectURL(u)}
+ await audioContext.resume();
+ pc = new RTCPeerConnection();
+ microphone = audioContext.createMediaStreamDestination()
+ micBus = audioContext.createGain()
+ micBus.connect(microphone)
+ microphone.stream.getAudioTracks().forEach(track => { micSender = pc.addTrack(track, microphone.stream); });
+ pc.ontrack=e=>{if(e.track.kind!=='audio')return;const stream=e.streams[0]??new MediaStream([e.track]);remoteAudio=audioContext.createMediaStreamSource(stream);reporter=new AudioWorkletNode(audioContext,'vena-pcm');reporter.port.onmessage=e=>{if(!closing)tell('audio',{data:btoa(String.fromCharCode(...new Uint8Array(e.data)))})};remoteAudio.connect(reporter).connect(audioContext.destination)};
+ pc.onconnectionstatechange=()=>{if(pc.connectionState==='failed'&&!closing)tell('failed')};
+ const codecs=RTCRtpSender.getCapabilities?.('video')?.codecs.filter(c=>c.mimeType.toLowerCase()==='video/h264')??[];
+ if(codecs.length){video=pc.addTransceiver('video',{direction:'sendonly'});video.setCodecPreferences?.(codecs);canvas=document.createElement('canvas');canvas.width=640;canvas.height=480;picture=canvas.getContext('2d',{alpha:false});videoTrack=canvas.captureStream(5).getVideoTracks()[0]}
+ dc=pc.createDataChannel('oai-events');dc.onmessage=e=>{try{const event=JSON.parse(e.data);if(event.type==='session.closed'){tell('event',{event});cleanup();return}if(event.type==='session.started'){ready=true;tell('ready',{video:video?.currentDirection==='sendonly'})}else tell('event',{event})}catch{tell('failed')}};dc.onclose=()=>{if(!closing)tell('failed')};
+ await pc.setLocalDescription(await pc.createOffer());if(pc.iceGatheringState!=='complete')await new Promise((resolve,reject)=>{const timer=setTimeout(()=>reject(new Error('ice_timeout')),10000);pc.addEventListener('icegatheringstatechange',()=>{if(pc.iceGatheringState==='complete'){clearTimeout(timer);resolve()}},{once:true})});
+ tell('offer',{sdp:pc.localDescription.sdp});
+}
+function sendEvent(event){if(dc?.readyState==='open')dc.send(JSON.stringify({...event,event_id:crypto.randomUUID()}))}
+async function draw(token,data){if(token!==videoToken||closing||!ready||!video)return;pendingFrame={token,data};if(painting)return;painting=true;try{while(pendingFrame&&!closing){const f=pendingFrame;pendingFrame=null;if(f.token!==videoToken)continue;const bytes=Uint8Array.from(atob(f.data),c=>c.charCodeAt(0)),image=await createImageBitmap(new Blob([bytes],{type:'image/jpeg'}));try{if(f.token!==videoToken)continue;const scale=Math.min(1,1280/Math.max(image.width,image.height)),w=Math.max(2,2*Math.floor(image.width*scale/2)),h=Math.max(2,2*Math.floor(image.height*scale/2));if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h}picture.drawImage(image,0,0,w,h);if(!videoAttached){videoAttached=true;await video.sender.replaceTrack(videoTrack)}if(f.token===videoToken)videoTrack.requestFrame?.()}finally{image.close()}}}catch{tell('video-failed',{token})}finally{painting=false}}
+function cleanup(){if(cleaned)return;cleaned=true;closing=true;clearTimeout(closeTimer);pc?.close();microphone?.stream.getTracks().forEach(t=>t.stop());videoTrack?.stop();if(audioContext?.state!=='closed')audioContext?.close()}
+function close(){if(closing)return;closing=true;if(dc?.readyState==='open'){try{dc.send(JSON.stringify({type:'session.close',event_id:crypto.randomUUID()}));closeTimer=setTimeout(cleanup,2500)}catch{cleanup()}}else cleanup()}
+host.addEventListener('message',async({data:c})=>{try{switch(c.kind){case'open':await open();break;case'answer':await pc.setRemoteDescription({type:'answer',sdp:c.sdp});break;case'audio':if(c.token===audioToken&&ready){const b=Uint8Array.from(atob(c.data),x=>x.charCodeAt(0)),p=new Int16Array(b.buffer),buf=audioContext.createBuffer(1,p.length,16000),s=buf.getChannelData(0);for(let i=0;i<p.length;i++)s[i]=p[i]/32768;const src=audioContext.createBufferSource();src.buffer=buf;src.connect(micBus);src.start();tell('audio-sent',{token:c.token})}break;case'reset-audio':audioToken=c.token;break;case'video':await draw(c.token,c.data);break;case'reset-video':videoToken=c.token;pendingFrame=null;if(videoAttached){videoAttached=false;await video.sender.replaceTrack(null)}break;case'event':sendEvent(c.event);break;case'close':close();break;case'dispose':cleanup();break}}catch{if(!closing)tell(c.kind==='video'?'video-failed':'failed',{token:c.token})}});
+tell('loaded');
+</script>

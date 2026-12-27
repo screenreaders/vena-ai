@@ -1,0 +1,86 @@
+from pathlib import Path
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def source(relative_path: str) -> str:
+    return (ROOT / relative_path).read_text(encoding="utf-8")
+
+
+def section(text: str, start: str, end: str) -> str:
+    start_at = text.index(start)
+    end_at = text.index(end, start_at)
+    return text[start_at:end_at]
+
+
+class SharedProviderReadinessCallPathTests(unittest.TestCase):
+    def test_android_preflights_before_requesting_permissions(self):
+        activity = source("app/src/main/java/pl/proactivelive/app/MainActivity.java")
+        request = section(
+            activity,
+            "private void requestCall(HistoryStore.Conversation conversation)",
+            "private void requestOnce(",
+        )
+        self.assertIn("liveProviderReadinessStatus(selectedLiveModel)", request)
+        self.assertLess(request.index("liveProviderReadinessStatus"), request.index("requestPermissions("))
+
+    def test_android_rechecks_shared_readiness_before_starting_transport(self):
+        activity = source("app/src/main/java/pl/proactivelive/app/MainActivity.java")
+        start = section(activity, "private void startCall(", "private boolean hasPermission(")
+        self.assertIn("liveProviderReadinessStatus(liveModelId)", start)
+        self.assertLess(start.index("liveProviderReadinessStatus"), start.index("callService.begin("))
+        self.assertIn("LiveProviderCatalogNative.startStatus", activity)
+
+    def test_ios_preflights_before_media_permissions_and_transport(self):
+        model = source("Apple/Sources/App/AppModel.swift")
+        start = section(model, "func startConversation(", "func endConversation() async")
+        self.assertIn("LiveProviderCatalog.startStatus(", start)
+        self.assertLess(start.index("LiveProviderCatalog.startStatus("), start.index("requestRecordPermission()"))
+        self.assertLess(start.index("LiveProviderCatalog.startStatus("), start.index("transport.connect("))
+
+    def test_both_settings_screens_resolve_provider_models_from_shared_catalog(self):
+        android = source("app/src/main/java/pl/proactivelive/app/MainActivity.java")
+        ios = source("Apple/Sources/App/RootView.swift")
+        self.assertIn("LiveProviderCatalogNative.all()", android)
+        self.assertIn("saveFixedLiveProviderSelection", android)
+        self.assertIn("QWEN_REGION_PREFERENCE", android)
+        self.assertIn("QWEN_WORKSPACE_PREFERENCE", android)
+        self.assertIn("LiveProviderCatalog.providers", ios)
+        self.assertIn("draft.liveModelName = provider.fixedModelID", ios)
+
+    def test_both_platform_bindings_delegate_policy_to_the_same_c_function(self):
+        java = source("app/src/main/java/pl/proactivelive/app/LiveProviderCatalogNative.java")
+        jni = source("app/src/main/cpp/vena_live_provider_jni.c")
+        swift = source("Apple/Sources/App/LiveProviderCatalog.swift")
+        self.assertIn("return checkStart(providerId, modelUtf8", java)
+        self.assertIn("vena_live_provider_check_start", jni)
+        self.assertIn("vena_live_provider_check_start", swift)
+
+    def test_same_fixture_is_wired_into_c_android_and_ios_tests(self):
+        fixture = "core/live/tests/provider_start_readiness_cases.csv"
+        c_test = source("core/live/tests/test_live_provider_catalog.c")
+        gradle = source("app/build.gradle")
+        apple_project = source("Apple/project.yml")
+        self.assertIn(fixture, c_test)
+        self.assertIn(fixture, gradle)
+        self.assertIn("../" + fixture, apple_project)
+
+    def test_android_and_ios_route_gpt_live_through_their_live_transports(self):
+        activity = source("app/src/main/java/pl/proactivelive/app/MainActivity.java")
+        android_call = source("app/src/main/java/pl/proactivelive/app/ActiveCall.java")
+        ios_model = source("Apple/Sources/App/AppModel.swift")
+        ios_transport = source("Apple/Sources/Services/LiveCallTransport.swift")
+        self.assertIn("LiveProviderCatalogNative.providerForModel(liveModelId)", activity)
+        self.assertIn("liveProviderReadinessStatus(liveModelId)", activity)
+        self.assertIn("new OpenAiLiveTransport(context", android_call)
+        self.assertIn("liveTransport.start()", android_call)
+        self.assertIn("private let transport = LiveCallTransport()", ios_model)
+        self.assertIn("private let openAIKeyStore = OpenAIAPIKeyStore()", ios_model)
+        self.assertIn("configuration.modelName ==", ios_transport)
+        self.assertIn("gpt-live-1.2", ios_transport)
+        self.assertIn("OpenAiLiveTransport(apiKey:", ios_transport)
+
+
+if __name__ == "__main__":
+    unittest.main()

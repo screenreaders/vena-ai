@@ -39,6 +39,7 @@ import android.text.SpannableString;
 import android.util.DisplayMetrics;
 import android.view.Gravity;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowInsets;
 import android.view.accessibility.AccessibilityNodeInfo;
@@ -89,6 +90,51 @@ import java.util.function.Supplier;
 import java.util.regex.Pattern;
 
 public final class MainActivity extends Activity implements ActiveCall.Listener, WearablesIntegration.VoiceInvocationListener {
+    private static final int[] SETTINGS_APPLET_LABELS = {
+            R.string.settings_section_speech, R.string.settings_section_models, R.string.settings_section_gestures,
+            R.string.settings_section_camera, R.string.help, R.string.diagnostics, R.string.whats_new,
+            R.string.settings_section_about
+    };
+    private static native int nativeAppletCount();
+    private static native int nativeAppletIdAt(int index);
+    private static native int nativeAppletForItem(int item);
+    private static final int SETTINGS_ITEM_SPEECH_LANGUAGE = 101;
+    private static final int SETTINGS_ITEM_SPEECH_VOICE = 102;
+    private static final int SETTINGS_ITEM_LOCAL_TTS = 103;
+    private static final int SETTINGS_ITEM_LOCAL_TTS_SPEED = 104;
+    private static final int SETTINGS_ITEM_LOCAL_TTS_VOLUME = 105;
+    private static final int SETTINGS_ITEM_TRANSCRIPTION = 106;
+    private static final int SETTINGS_ITEM_ECHO_PROTECTION = 107;
+    private static final int SETTINGS_ITEM_SYSTEM_PROMPT = 201;
+    private static final int SETTINGS_ITEM_GREETING = 202;
+    private static final int SETTINGS_ITEM_MODEL_PROVIDER = 203;
+    private static final int SETTINGS_ITEM_GEMINI_API_KEY = 204;
+    private static final int SETTINGS_ITEM_GEMINI_MODEL = 205;
+    private static final int SETTINGS_ITEM_SHORTCUT_SHAKE = 301;
+    private static final int SETTINGS_ITEM_SHORTCUT_SENSITIVITY = 302;
+    private static final int SETTINGS_ITEM_SHORTCUT_PIN_CONVERSATION = 303;
+    private static final int SETTINGS_ITEM_META_REGISTRATION = 401;
+    private static final int SETTINGS_ITEM_META_CAMERA_PERMISSION = 402;
+    private static final int SETTINGS_ITEM_PHONE_CAMERA_QUALITY = 403;
+    private static final int SETTINGS_ITEM_META_CAMERA_QUALITY = 404;
+    private static final int SETTINGS_ITEM_AUTO_CAMERA_SOURCE = 405;
+    private static final int SETTINGS_ITEM_CAPTURE_FRIENDLY_NAMES = 406;
+    private static final int SETTINGS_ITEM_CAPTURE_DATE_NAME = 407;
+    private static final int SETTINGS_ITEM_CAPTURE_FOLDER = 408;
+    private static final int SETTINGS_ITEM_HELP_GUIDE = 501;
+    private static final int SETTINGS_ITEM_DIAGNOSTIC_PHONE_CAMERA = 601;
+    private static final int SETTINGS_ITEM_DIAGNOSTIC_META_CAMERA = 602;
+    private static final int SETTINGS_ITEM_DIAGNOSTIC_MICROPHONE = 603;
+    private static final int SETTINGS_ITEM_DIAGNOSTIC_LIVE_PROVIDER = 604;
+    private static final int SETTINGS_ITEM_LATEST_CHANGES = 701;
+    private static final int SETTINGS_ITEM_APP_VERSION = 801;
+    private static final int SETTINGS_ITEM_AUTHORS = 802;
+    private static final int SETTINGS_ITEM_BACKUP_DATA = 803;
+    private final Map<Integer, LinearLayout> settingsAppletPages = new LinkedHashMap<>();
+    private LinearLayout settingsActions;
+    private int settingsAppletId;
+
+    static { System.loadLibrary("vena_archive"); }
     private static final String SHORTCUT_EXTRA = "pl.proactivelive.app.shortcut";
     private static final String SHORTCUT_TOKEN = UUID.randomUUID().toString();
     private static final String VOICE_PREFERENCE = "voice";
@@ -106,6 +152,8 @@ public final class MainActivity extends Activity implements ActiveCall.Listener,
     private static final String SYSTEM_PROMPT_ENABLED_PREFERENCE = "system_prompt_enabled";
     private static final String GREETING_PREFERENCE = "gemini_greeting";
     private static final String LIVE_MODEL_PREFERENCE = "live_model_id";
+    private static final String QWEN_REGION_PREFERENCE = "qwen_region";
+    private static final String QWEN_WORKSPACE_PREFERENCE = "qwen_workspace";
     private static final String SETTINGS_MIGRATED = "app_settings_migrated";
     private static final String WELCOME_COMPLETE = "welcome_complete";
     private static final String SHAKE_HINT_SHOWN = "shake_hint_shown";
@@ -159,7 +207,8 @@ public final class MainActivity extends Activity implements ActiveCall.Listener,
     private record SettingsValues(String voice, String greeting, String instruction, boolean systemPromptEnabled, boolean echoProtection,
                                   boolean shakeEnabled, int sensitivity, CameraFrameQuality phoneCameraQuality,
                                   CameraFrameQuality metaCameraQuality, boolean localTts,
-                                  int localTtsSpeedPercent, int localTtsVolumePercent) {}
+                                  int localTtsSpeedPercent, int localTtsVolumePercent,
+                                  String qwenRegion, String qwenWorkspace) {}
     private record HistoryAction(int id, int label, Runnable handler) {}
     private record CallOption(int id, int actionLabel, int menuLabel, boolean enabled, Runnable action) {}
 
@@ -196,6 +245,7 @@ public final class MainActivity extends Activity implements ActiveCall.Listener,
     private TextView diagnosticsCameraResult;
     private TextView diagnosticsMicrophoneResult;
     private TextView diagnosticsMetaCameraConsent;
+    private TextView metaCameraPermissionStatusLabel;
     private TextView diagnosticsGeminiResult;
     private TextView diagnosticsReportView;
     private Button diagnosticsGeminiTest;
@@ -265,10 +315,13 @@ public final class MainActivity extends Activity implements ActiveCall.Listener,
     private AlertDialog settingsConfirmation;
     private Dialog voicePicker;
     private AlertDialog liveModelPicker;
+    private TextView liveProviderStatusLabel;
+    private TextView openAiKeyStatusLabel;
     private boolean visible;
     private boolean destroyed;
     private boolean pendingShortcut;
     private boolean starting;
+    private boolean openAiCallPending;
     private boolean awaitingCallPermissions;
     private boolean callPermissionsReady;
     private boolean startAfterKey;
@@ -417,8 +470,8 @@ public final class MainActivity extends Activity implements ActiveCall.Listener,
         applyScreenConsent();
         if (callPermissionsReady) connect();
         processShortcut();
-        if (screen == Screen.DIAGNOSTICS) {
-            invalidateCompletedGeminiDiagnostic();
+        if (screen == Screen.DIAGNOSTICS) invalidateCompletedGeminiDiagnostic();
+        if (screen == Screen.DIAGNOSTICS || screen == Screen.SETTINGS) {
             refreshMetaCameraPermissionStatus();
         }
     }
@@ -837,7 +890,7 @@ public final class MainActivity extends Activity implements ActiveCall.Listener,
         diagnosticCameraTimeout = () -> finishCameraDiagnostic(finished, false, 0);
         main.postDelayed(diagnosticCameraTimeout, 8_000);
         diagnosticCameraFeed = new CameraFeed(this, false, CameraFrameQuality.LOW,
-                jpeg -> {
+                (jpeg, receivedUptimeNs) -> {
                     if (!isCompleteJpeg(jpeg)) return;
                     int length = jpeg.length;
                     main.post(() -> finishCameraDiagnostic(finished, true, length));
@@ -1209,22 +1262,36 @@ public final class MainActivity extends Activity implements ActiveCall.Listener,
 
     private void refreshMetaCameraPermissionStatus() {
         WearablesIntegration integration = ((ProactiviewApp) getApplication()).wearables();
-        if (!integration.isAvailable()) return;
+        if (!integration.isAvailable()) {
+            metaCameraPermissionStatus = null;
+            renderMetaCameraPermissionStatus(null);
+            return;
+        }
         long generation = ++metaCameraPermissionCheckGeneration;
         integration.checkCameraPermissionStatus(granted -> main.post(() -> {
             if (destroyed || generation != metaCameraPermissionCheckGeneration) return;
             metaCameraPermissionStatus = granted;
-            if (granted != null) {
-                preferences.edit().putBoolean(WearablesIntegration.META_CAMERA_PERMISSION_PREFERENCE, granted).apply();
+            SharedPreferences.Editor editor = preferences.edit();
+            if (granted == null) {
+                editor.remove(WearablesIntegration.META_CAMERA_PERMISSION_PREFERENCE);
+            } else {
+                editor.putBoolean(WearablesIntegration.META_CAMERA_PERMISSION_PREFERENCE, granted);
             }
-            if (diagnosticsMetaCameraConsent != null && screen == Screen.DIAGNOSTICS) {
-                String status = granted == null
-                        ? getString(R.string.diagnostics_permission_not_confirmed)
-                        : getString(granted ? R.string.diagnostics_permission_granted
-                                : R.string.diagnostics_permission_missing);
-                diagnosticsMetaCameraConsent.setText(getString(R.string.diagnostics_meta_camera_consent, status));
-            }
+            editor.apply();
+            renderMetaCameraPermissionStatus(granted);
         }));
+    }
+
+    private void renderMetaCameraPermissionStatus(Boolean granted) {
+        String status = granted == null
+                ? getString(R.string.diagnostics_permission_not_confirmed)
+                : getString(granted ? R.string.diagnostics_permission_granted
+                        : R.string.diagnostics_permission_missing);
+        String message = getString(R.string.diagnostics_meta_camera_consent, status);
+        if (metaCameraPermissionStatusLabel != null) metaCameraPermissionStatusLabel.setText(message);
+        if (diagnosticsMetaCameraConsent != null && screen == Screen.DIAGNOSTICS) {
+            diagnosticsMetaCameraConsent.setText(message);
+        }
     }
 
     private void startMetaRegistrationMonitoring() {
@@ -1247,9 +1314,10 @@ public final class MainActivity extends Activity implements ActiveCall.Listener,
             metaRegistrationState = next;
             if (MetaRegistrationPolicy.shouldClearCameraPermission(next)) {
                 ++metaCameraPermissionCheckGeneration;
-                metaCameraPermissionStatus = false;
-                preferences.edit().putBoolean(
-                        WearablesIntegration.META_CAMERA_PERMISSION_PREFERENCE, false).apply();
+                metaCameraPermissionStatus = null;
+                preferences.edit().remove(WearablesIntegration.META_CAMERA_PERMISSION_PREFERENCE).apply();
+                renderMetaCameraPermissionStatus(null);
+                refreshMetaCameraPermissionStatus();
             }
             refreshMetaUnregistrationButton();
         });
@@ -1324,14 +1392,116 @@ public final class MainActivity extends Activity implements ActiveCall.Listener,
         }
     }
 
+    private void showSettingsApplet(boolean continueToCall, int message, int appletId) {
+        settingsAppletId = appletId;
+        if (settingsAppletPages.isEmpty()) {
+            showSettings(continueToCall, message);
+            return;
+        }
+        applySettingsAppletVisibility();
+        View first = firstFocusable(settingsAppletPages.get(appletId));
+        if (first != null) first.requestFocus();
+    }
+
+    private boolean appletOwnsItem(int appletId, int itemId) {
+        return appletId > 0 && nativeAppletForItem(itemId) == appletId;
+    }
+
+    private LinearLayout settingsPageForItems(int... itemIds) {
+        if (itemIds.length == 0) {
+            throw new IllegalArgumentException("A settings applet page must own at least one setting item");
+        }
+        int appletId = nativeAppletForItem(itemIds[0]);
+        if (appletId <= 0) {
+            throw new IllegalArgumentException("Setting item is not assigned to a settings applet");
+        }
+        for (int itemId : itemIds) {
+            if (!appletOwnsItem(appletId, itemId)) {
+                throw new IllegalArgumentException("Settings page contains an item from another applet");
+            }
+        }
+        return settingsAppletPages.computeIfAbsent(appletId, ignored -> column());
+    }
+
+    private void applySettingsAppletVisibility() {
+        boolean showEveryPage = !isMetaVariant();
+        for (Map.Entry<Integer, LinearLayout> entry : settingsAppletPages.entrySet()) {
+            LinearLayout page = entry.getValue();
+            page.setVisibility(showEveryPage || entry.getKey() == settingsAppletId ? View.VISIBLE : View.GONE);
+        }
+        if (settingsActions != null) {
+            settingsActions.setVisibility(showEveryPage || settingsAppletId != 0 ? View.VISIBLE : View.GONE);
+        }
+    }
+
+    private View firstFocusable(View view) {
+        if (view == null || view.getVisibility() != View.VISIBLE) return null;
+        if (view.isFocusable()) return view;
+        if (view instanceof ViewGroup group) {
+            for (int index = 0; index < group.getChildCount(); index++) {
+                View child = firstFocusable(group.getChildAt(index));
+                if (child != null) return child;
+            }
+        }
+        return null;
+    }
+
     private void showSettings(boolean continueToCall, int message) {
+        boolean openingSettings = screen != Screen.SETTINGS;
+        if (openingSettings) settingsAppletId = 0;
         String savedCaptureFolder = preferences.getString(CallPhoto.FOLDER_PREFERENCE, "");
         if (captureFolderDraft == null) captureFolderDraft = savedCaptureFolder;
         if (!continueToCall) pendingConversation = null;
         startAfterKey = continueToCall;
         screen(Screen.SETTINGS, R.string.settings, true);
         if (message != 0) setNotice(message);
+        settingsAppletPages.clear();
+        LinearLayout settingsRoot = content;
+        List<Button> appletButtons = new ArrayList<>();
+        if (isMetaVariant()) {
+            add(settingsRoot, heading(R.string.settings, 22), 12);
+            int count = Math.min(nativeAppletCount(), SETTINGS_APPLET_LABELS.length);
+            for (int index = 0; index < count; index++) {
+                final int appletId = nativeAppletIdAt(index);
+                Button applet = button(SETTINGS_APPLET_LABELS[index], ButtonStyle.SECONDARY,
+                        () -> showSettingsApplet(continueToCall, message, appletId));
+                applet.setId(View.generateViewId());
+                applet.setContentDescription(getString(SETTINGS_APPLET_LABELS[index]));
+                applet.setFocusable(true);
+                appletButtons.add(applet);
+                add(settingsRoot, applet, 8);
+            }
+            for (int index = 0; index < appletButtons.size(); index++) {
+                Button applet = appletButtons.get(index);
+                applet.setNextFocusDownId(index + 1 < appletButtons.size()
+                        ? appletButtons.get(index + 1).getId() : View.NO_ID);
+            }
+        }
 
+        LinearLayout speechPage = settingsPageForItems(SETTINGS_ITEM_SPEECH_VOICE, SETTINGS_ITEM_LOCAL_TTS,
+                SETTINGS_ITEM_LOCAL_TTS_SPEED, SETTINGS_ITEM_LOCAL_TTS_VOLUME, SETTINGS_ITEM_TRANSCRIPTION,
+                SETTINGS_ITEM_ECHO_PROTECTION);
+        LinearLayout modelsPage = settingsPageForItems(SETTINGS_ITEM_SYSTEM_PROMPT, SETTINGS_ITEM_GREETING,
+                SETTINGS_ITEM_GEMINI_API_KEY, SETTINGS_ITEM_GEMINI_MODEL);
+        LinearLayout shortcutsPage = settingsPageForItems(SETTINGS_ITEM_SHORTCUT_SHAKE,
+                SETTINGS_ITEM_SHORTCUT_SENSITIVITY, SETTINGS_ITEM_SHORTCUT_PIN_CONVERSATION);
+        LinearLayout integrationsPage = settingsPageForItems(SETTINGS_ITEM_META_REGISTRATION,
+                SETTINGS_ITEM_META_CAMERA_PERMISSION, SETTINGS_ITEM_PHONE_CAMERA_QUALITY,
+                SETTINGS_ITEM_META_CAMERA_QUALITY, SETTINGS_ITEM_AUTO_CAMERA_SOURCE,
+                SETTINGS_ITEM_CAPTURE_FRIENDLY_NAMES, SETTINGS_ITEM_CAPTURE_DATE_NAME, SETTINGS_ITEM_CAPTURE_FOLDER);
+        LinearLayout helpPage = settingsPageForItems(SETTINGS_ITEM_HELP_GUIDE);
+        LinearLayout diagnosticsPage = settingsPageForItems(SETTINGS_ITEM_DIAGNOSTIC_PHONE_CAMERA,
+                SETTINGS_ITEM_DIAGNOSTIC_META_CAMERA, SETTINGS_ITEM_DIAGNOSTIC_MICROPHONE,
+                SETTINGS_ITEM_DIAGNOSTIC_LIVE_PROVIDER);
+        LinearLayout changesPage = settingsPageForItems(SETTINGS_ITEM_LATEST_CHANGES);
+        LinearLayout aboutPage = settingsPageForItems(SETTINGS_ITEM_APP_VERSION, SETTINGS_ITEM_AUTHORS,
+                SETTINGS_ITEM_BACKUP_DATA);
+        for (LinearLayout appletPage : List.of(speechPage, modelsPage, shortcutsPage, integrationsPage,
+                helpPage, diagnosticsPage, changesPage, aboutPage)) {
+            add(settingsRoot, appletPage, 8);
+        }
+
+        content = modelsPage;
         add(content, heading(R.string.settings_section_models, 20), 8);
         EditText key = keyEditor();
         add(content, key, 4);
@@ -1354,11 +1524,48 @@ public final class MainActivity extends Activity implements ActiveCall.Listener,
         String savedLiveModelId = preferences.getString(
                 LIVE_MODEL_PREFERENCE, GeminiAPIKeyValidator.REQUIRED_MODEL_ID);
         Button liveModelButton = button(0, ButtonStyle.SECONDARY, null);
+        int selectedProviderId = LiveProviderCatalogNative.providerForModel(savedLiveModelId);
+        LiveProviderCatalogNative.Provider selectedProvider = LiveProviderCatalogNative.get(selectedProviderId);
+        String providerStatus = selectedProvider == null
+                ? getString(R.string.live_provider_unrecognized)
+                : liveProviderStatusText(savedLiveModelId);
         liveModelButton.setText(getString(R.string.settings_live_model_selected, savedLiveModelId));
-        liveModelButton.setEnabled(keys.hasKey());
-        liveModelButton.setOnClickListener(view -> chooseLiveModel(liveModelButton));
+        liveModelButton.setEnabled(true);
+        liveModelButton.setOnClickListener(view -> chooseLiveProvider(liveModelButton));
         add(content, liveModelButton, 12);
+        liveProviderStatusLabel = label(providerStatus, 15);
+        liveProviderStatusLabel.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        add(content, liveProviderStatusLabel, 4);
         add(content, label(R.string.settings_live_model_info, 15), 0);
+        Button openAiKeyButton = button(R.string.settings_openai_api_key, ButtonStyle.SECONDARY,
+                this::showOpenAiApiKeyDialog);
+        add(content, openAiKeyButton, 8);
+        openAiKeyStatusLabel = label(R.string.settings_openai_api_key_missing, 14);
+        openAiKeyStatusLabel.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        add(content, openAiKeyStatusLabel, 2);
+        add(content, label(R.string.settings_openai_api_key_help, 14), 0);
+        updateOpenAiKeyStatus();
+        add(content, label(R.string.settings_qwen_config_info, 15), 8);
+        EditText qwenRegion = new EditText(this);
+        qwenRegion.setId(View.generateViewId());
+        qwenRegion.setSingleLine(true);
+        qwenRegion.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        qwenRegion.setHint(R.string.settings_qwen_region);
+        qwenRegion.setText(preferences.getString(QWEN_REGION_PREFERENCE, ""));
+        TextView qwenRegionHeading = heading(R.string.settings_qwen_region, 16);
+        qwenRegionHeading.setLabelFor(qwenRegion.getId());
+        add(content, qwenRegionHeading, 8);
+        add(content, qwenRegion, 4);
+        EditText qwenWorkspace = new EditText(this);
+        qwenWorkspace.setId(View.generateViewId());
+        qwenWorkspace.setSingleLine(true);
+        qwenWorkspace.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        qwenWorkspace.setHint(R.string.settings_qwen_workspace);
+        qwenWorkspace.setText(preferences.getString(QWEN_WORKSPACE_PREFERENCE, ""));
+        TextView qwenWorkspaceHeading = heading(R.string.settings_qwen_workspace, 16);
+        qwenWorkspaceHeading.setLabelFor(qwenWorkspace.getId());
+        add(content, qwenWorkspaceHeading, 8);
+        add(content, qwenWorkspace, 4);
         EditText greeting = new EditText(this);
         greeting.setId(View.generateViewId());
         greeting.setSingleLine(true);
@@ -1390,7 +1597,9 @@ public final class MainActivity extends Activity implements ActiveCall.Listener,
                 VoicePlaybackSettings.clampSpeedPercent(preferences.getInt(LOCAL_TTS_SPEED_PREFERENCE,
                         VoicePlaybackSettings.DEFAULT_SPEED_PERCENT)),
                 VoicePlaybackSettings.clampVolumePercent(preferences.getInt(LOCAL_TTS_VOLUME_PREFERENCE,
-                        VoicePlaybackSettings.DEFAULT_VOLUME_PERCENT)));
+                        VoicePlaybackSettings.DEFAULT_VOLUME_PERCENT)),
+                preferences.getString(QWEN_REGION_PREFERENCE, ""),
+                preferences.getString(QWEN_WORKSPACE_PREFERENCE, ""));
         EditText prompt = new EditText(this);
         prompt.setId(View.generateViewId());
         prompt.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE
@@ -1404,6 +1613,7 @@ public final class MainActivity extends Activity implements ActiveCall.Listener,
         prompt.setText(promptForEditor(promptDrafts, promptLanguage, storedPrompt, defaultPrompt));
         capturePromptDraft = () -> retainPromptDraft(promptDrafts, promptLanguage, previous.instruction(),
                 prompt.getText().toString(), defaultPrompt);
+        content = speechPage;
         add(content, heading(R.string.settings_section_speech, 20), 8);
         Button voice = button(0, ButtonStyle.SECONDARY, null);
         setVoiceChoice(voice, previous.voice());
@@ -1472,6 +1682,7 @@ public final class MainActivity extends Activity implements ActiveCall.Listener,
         echoProtection.setChecked(previous.echoProtection());
         add(content, echoProtection, 4);
         add(content, label(R.string.echo_protection_info, 15), 0);
+        content = modelsPage;
         Switch systemPromptEnabled = new Switch(this);
         systemPromptEnabled.setText(R.string.system_prompt);
         systemPromptEnabled.setTextSize(17);
@@ -1479,12 +1690,14 @@ public final class MainActivity extends Activity implements ActiveCall.Listener,
         systemPromptEnabled.setMinHeight(dp(48));
         systemPromptEnabled.setChecked(previous.systemPromptEnabled());
         add(content, systemPromptEnabled, 4);
+        content = speechPage;
         Switch recordHistory = new Switch(this);
         recordHistory.setText(R.string.history_recording_switch);
         recordHistory.setMinHeight(dp(48));
         recordHistory.setChecked(historyRecordingEnabled());
         add(content, recordHistory, 12);
 
+        content = integrationsPage;
         add(content, heading(R.string.settings_section_camera, 20), 20);
         ProactiviewApp app = (ProactiviewApp) getApplication();
         boolean savedMetaCameraSource = preferences.getBoolean(
@@ -1507,6 +1720,11 @@ public final class MainActivity extends Activity implements ActiveCall.Listener,
             add(content, metaDiagnostic, 4);
             add(content, button(R.string.meta_glasses_permission, ButtonStyle.SECONDARY,
                     this::requestMetaCameraPermission), 4);
+            metaCameraPermissionStatusLabel = label(getString(R.string.diagnostics_meta_camera_consent,
+                    getString(R.string.diagnostics_permission_not_confirmed)), 15);
+            metaCameraPermissionStatusLabel.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+            add(content, metaCameraPermissionStatusLabel, 4);
+            refreshMetaCameraPermissionStatus();
             metaUnregistrationButton = button(R.string.meta_glasses_unregister, ButtonStyle.SECONDARY,
                     this::confirmMetaUnregistration);
             add(content, metaUnregistrationButton, 4);
@@ -1548,6 +1766,7 @@ public final class MainActivity extends Activity implements ActiveCall.Listener,
         metaCameraQuality.check(metaCameraQualityLevels.get(previous.metaCameraQuality().ordinal()).getId());
         add(content, metaCameraQuality, 4);
 
+        content = shortcutsPage;
         add(content, heading(R.string.settings_section_gestures, 20), 20);
         Switch shakeEnabled = new Switch(this);
         shakeEnabled.setText(R.string.shake_enabled);
@@ -1589,6 +1808,7 @@ public final class MainActivity extends Activity implements ActiveCall.Listener,
         });
 
         add(content, button(R.string.shortcut_pin, ButtonStyle.SECONDARY, this::pinConversationShortcut), 8);
+        content = integrationsPage;
         add(content, heading(R.string.settings_section_photos, 20), 16);
         boolean savedFriendlyNames = preferences.getBoolean(CallPhoto.FRIENDLY_PREFERENCE, true);
         boolean savedDateInName = preferences.getBoolean(CallPhoto.DATE_PREFERENCE, true);
@@ -1601,6 +1821,7 @@ public final class MainActivity extends Activity implements ActiveCall.Listener,
         add(content, button(R.string.capture_open, ButtonStyle.SECONDARY, this::openCaptures), 16);
         add(content, button(R.string.capture_change, ButtonStyle.SECONDARY, this::chooseCaptureFolder), 4);
         add(content, button(R.string.capture_default, ButtonStyle.SECONDARY, () -> setCaptureFolderDraft("")), 4);
+        content = aboutPage;
         add(content, heading(R.string.settings_section_backup, 20), 20);
         add(content, label(R.string.backup_notice, 15), 0);
         add(content, button(R.string.backup_import, ButtonStyle.SECONDARY, () -> pickBackup(IMPORT_BACKUP)), 8);
@@ -1613,12 +1834,17 @@ public final class MainActivity extends Activity implements ActiveCall.Listener,
         add(content, includeKey, 8);
         add(content, button(R.string.backup_export, ButtonStyle.SECONDARY,
                 () -> pickBackup(includeKey.isChecked() ? EXPORT_BACKUP_WITH_KEY : EXPORT_BACKUP)), 0);
+        content = helpPage;
         add(content, heading(R.string.help, 20), 20);
         add(content, button(R.string.help, ButtonStyle.SECONDARY, this::showHelp), 4);
         if (isMetaVariant()) {
+            content = diagnosticsPage;
+            add(content, heading(R.string.diagnostics, 20), 20);
             add(content, button(R.string.diagnostics, ButtonStyle.SECONDARY, this::showDiagnostics), 4);
         }
+        content = changesPage;
         add(content, button(R.string.whats_new, ButtonStyle.SECONDARY, () -> showWhatsNew(false)), 4);
+        content = aboutPage;
         add(content, heading(R.string.settings_section_about, 20), 20);
         add(content, button(R.string.open_billing, ButtonStyle.SECONDARY,
                 () -> openInBrowser("https://aistudio.google.com/billing")), 8);
@@ -1626,17 +1852,18 @@ public final class MainActivity extends Activity implements ActiveCall.Listener,
         version.setText(getString(R.string.settings_version, installedVersion));
         add(content, version, 6);
 
+        content = settingsRoot;
         Button save = button(R.string.save, ButtonStyle.PRIMARY, null);
-        LinearLayout actions = column();
-        content.removeView(notice);
-        add(actions, notice, 0);
+        settingsActions = column();
+        LinearLayout actions = settingsActions;
         add(actions, save, 0);
         pinActions(actions, false);
         Supplier<SettingsValues> edited = () -> new SettingsValues((String) voice.getTag(),
                 greeting.getText().toString().trim(), normalizePrompt(prompt.getText().toString(), defaultPrompt),
                 systemPromptEnabled.isChecked(), echoProtection.isChecked(), shakeEnabled.isChecked(), sensitivity.indexOfChild(sensitivity.findViewById(sensitivity.getCheckedRadioButtonId())),
                 selectedCameraQuality(cameraQuality), selectedCameraQuality(metaCameraQuality), localTts.isChecked(),
-                speed.getProgress() + 50, volume.getProgress());
+                speed.getProgress() + 50, volume.getProgress(),
+                qwenRegion.getText().toString().trim(), qwenWorkspace.getText().toString().trim());
         settingsDirty = () -> {
             capturePromptDraft.run();
             return keyChanged(normalizeKey(key.getText()), storedApiKey(key), Boolean.TRUE.equals(remove.getTag()))
@@ -1687,6 +1914,8 @@ public final class MainActivity extends Activity implements ActiveCall.Listener,
                             .putBoolean(LOCAL_TTS_PREFERENCE, next.localTts())
                             .putInt(LOCAL_TTS_SPEED_PREFERENCE, next.localTtsSpeedPercent())
                             .putInt(LOCAL_TTS_VOLUME_PREFERENCE, next.localTtsVolumePercent())
+                            .putString(QWEN_REGION_PREFERENCE, next.qwenRegion())
+                            .putString(QWEN_WORKSPACE_PREFERENCE, next.qwenWorkspace())
                             .putBoolean(HISTORY_RECORDING_PREFERENCE, nextHistoryRecording)
                             .putString(CallPhoto.FOLDER_PREFERENCE, nextCaptureFolder)
                             .putBoolean(CallPhoto.FRIENDLY_PREFERENCE, nextFriendlyNames)
@@ -1917,6 +2146,84 @@ public final class MainActivity extends Activity implements ActiveCall.Listener,
         return key;
     }
 
+    private void updateOpenAiKeyStatus() {
+        if (openAiKeyStatusLabel == null) return;
+        openAiKeyStatusLabel.setText(hasOpenAiKey()
+                ? R.string.settings_openai_api_key_saved : R.string.settings_openai_api_key_missing);
+    }
+
+    private void showOpenAiApiKeyDialog() {
+        EditText input = keyEditor();
+        input.setHint(R.string.openai_api_key_hint);
+        input.setContentDescription(getString(R.string.openai_api_key_hint));
+        input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD
+                | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        load(() -> new OpenAIAPIKeyStore(getApplicationContext()).read(), stored -> {
+            if (stored != null) input.setText(stored);
+            input.setSelection(input.length());
+            AlertDialog dialog = new AlertDialog.Builder(this)
+                    .setTitle(R.string.settings_openai_api_key)
+                    .setView(input)
+                    .setPositiveButton(R.string.save, null)
+                    .setNegativeButton(android.R.string.cancel, null)
+                    .setNeutralButton(R.string.key_remove, null)
+                    .create();
+            boolean[] saved = {false};
+            dialog.setOnDismissListener(ignored -> {
+                input.setText("");
+                if (!saved[0]) openAiCallPending = false;
+            });
+            dialog.show();
+            Button save = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
+            Button remove = dialog.getButton(AlertDialog.BUTTON_NEUTRAL);
+            save.setOnClickListener(view -> {
+                String value = input.getText().toString();
+                try {
+                    OpenAIAPIKeyStore.normalize(value);
+                } catch (IllegalArgumentException invalid) {
+                    input.setError(getText(R.string.openai_api_key_invalid));
+                    input.requestFocus();
+                    return;
+                }
+                save.setEnabled(false);
+                remove.setEnabled(false);
+                load(() -> {
+                    new OpenAIAPIKeyStore(getApplicationContext()).save(value);
+                    return null;
+                }, ignored -> {
+                    preferences.edit().putBoolean(WELCOME_COMPLETE, true).apply();
+                    updateOpenAiKeyStatus();
+                    saved[0] = true;
+                    boolean resumeCall = openAiCallPending;
+                    openAiCallPending = false;
+                    dialog.dismiss();
+                    setNotice(R.string.settings_saved);
+                    if (resumeCall) main.post(() -> requestCall(pendingConversation));
+                }, () -> {
+                    save.setEnabled(true);
+                    remove.setEnabled(true);
+                    setNotice(R.string.settings_save_error);
+                });
+            });
+            remove.setOnClickListener(view -> {
+                save.setEnabled(false);
+                remove.setEnabled(false);
+                load(() -> {
+                    new OpenAIAPIKeyStore(getApplicationContext()).clear();
+                    return null;
+                }, ignored -> {
+                    updateOpenAiKeyStatus();
+                    dialog.dismiss();
+                    setNotice(R.string.settings_saved);
+                }, () -> {
+                    save.setEnabled(true);
+                    remove.setEnabled(true);
+                    setNotice(R.string.settings_save_error);
+                });
+            });
+        }, () -> setNotice(R.string.key_error));
+    }
+
     private void addKeyVisibilityControl(LinearLayout parent, EditText key) {
         if (!isMetaVariant()) return;
         Button visibility = button(R.string.key_show, ButtonStyle.SECONDARY, null);
@@ -2127,6 +2434,7 @@ public final class MainActivity extends Activity implements ActiveCall.Listener,
             SharedPreferences.Editor editor = preferences.edit()
                     .putBoolean(WearablesIntegration.META_CAMERA_PERMISSION_PREFERENCE, granted);
             editor.apply();
+            renderMetaCameraPermissionStatus(granted);
             if (metaCameraSource != null) {
                 metaCameraSource.setEnabled(true);
             }
@@ -2325,6 +2633,151 @@ public final class MainActivity extends Activity implements ActiveCall.Listener,
         return value == null ? "" : KEY_BOUNDARY.matcher(value).replaceAll("");
     }
 
+    private void chooseLiveProvider(Button button) {
+        if (liveModelPicker != null && liveModelPicker.isShowing()) {
+            liveModelPicker.dismiss();
+            return;
+        }
+        List<LiveProviderCatalogNative.Provider> providers = LiveProviderCatalogNative.all();
+        if (providers.isEmpty()) {
+            setNotice(R.string.live_provider_unrecognized);
+            return;
+        }
+        String selectedModel = preferences.getString(LIVE_MODEL_PREFERENCE,
+                GeminiAPIKeyValidator.REQUIRED_MODEL_ID);
+        int selectedProviderId = LiveProviderCatalogNative.providerForModel(selectedModel);
+        String[] rows = providers.stream().map(provider -> provider.name()
+                + (provider.fixedModel().isEmpty() ? "" : " (" + provider.fixedModel() + ")"))
+                .toArray(String[]::new);
+        int selectedIndex = -1;
+        for (int index = 0; index < providers.size(); index++) {
+            if (providers.get(index).id() == selectedProviderId) {
+                selectedIndex = index;
+                break;
+            }
+        }
+        AlertDialog picker = new AlertDialog.Builder(this)
+                .setTitle(R.string.settings_live_provider)
+                .setSingleChoiceItems(rows, selectedIndex, (dialog, which) -> {
+                    LiveProviderCatalogNative.Provider provider = providers.get(which);
+                    dialog.dismiss();
+                    liveModelPicker = null;
+                    if (provider.id() == LiveProviderCatalogNative.providerForModel(
+                            GeminiAPIKeyValidator.REQUIRED_MODEL_ID)) {
+                        chooseLiveModel(button);
+                    } else if (provider.fixedModel().isEmpty()) {
+                        setNotice(R.string.live_provider_unrecognized);
+                    } else {
+                        saveFixedLiveProviderSelection(button, provider);
+                    }
+                })
+                .setNegativeButton(R.string.cancel, null)
+                .create();
+        liveModelPicker = picker;
+        picker.setOnDismissListener(dialog -> {
+            if (liveModelPicker == picker) liveModelPicker = null;
+        });
+        picker.show();
+    }
+
+    private void saveFixedLiveProviderSelection(Button button,
+            LiveProviderCatalogNative.Provider provider) {
+        button.setEnabled(false);
+        int uiGeneration = screenGeneration;
+        modelCatalogRequests.execute(() -> {
+            boolean stored;
+            try {
+                List<String> keySnapshot = keys.readAll();
+                stored = keys.replaceAllIfUnchanged(keySnapshot, keySnapshot,
+                        editor -> editor.putString(LIVE_MODEL_PREFERENCE, provider.fixedModel()));
+            } catch (Exception error) {
+                stored = false;
+            }
+            boolean selectionStored = stored;
+            main.post(() -> {
+                button.setEnabled(true);
+                if (destroyed || screen != Screen.SETTINGS || screenGeneration != uiGeneration) return;
+                if (!selectionStored) {
+                    setNotice(R.string.settings_live_model_error);
+                    return;
+                }
+                button.setText(getString(R.string.settings_live_model_selected, provider.fixedModel()));
+                if (liveProviderStatusLabel != null) {
+                    liveProviderStatusLabel.setText(liveProviderStatusText(provider.fixedModel()));
+                }
+                setNotice(0);
+            });
+        });
+    }
+
+    private int liveProviderReadinessStatus(String modelId) {
+        String selectedModel = modelId == null ? "" : modelId;
+        int providerId = LiveProviderCatalogNative.providerForModel(selectedModel);
+        LiveProviderCatalogNative.Provider provider = LiveProviderCatalogNative.get(providerId);
+        boolean hasProviderKey = provider != null && "openai".equals(provider.key())
+                ? hasOpenAiKey() : keys.hasKey();
+        return LiveProviderCatalogNative.startStatus(providerId,
+                selectedModel.getBytes(java.nio.charset.StandardCharsets.UTF_8), hasProviderKey, false,
+                !preferences.getString(QWEN_REGION_PREFERENCE, "").trim().isEmpty(),
+                !preferences.getString(QWEN_WORKSPACE_PREFERENCE, "").trim().isEmpty());
+    }
+
+    private boolean hasOpenAiKey() {
+        try {
+            return new OpenAIAPIKeyStore(getApplicationContext()).hasKey();
+        } catch (java.security.GeneralSecurityException error) {
+            return false;
+        }
+    }
+
+    private boolean isOpenAiLiveModel(String modelId) {
+        return OpenAiLiveTransport.MODEL_ID.equals(modelId);
+    }
+
+    private String liveProviderStatusText(String modelId) {
+        int status = liveProviderReadinessStatus(modelId);
+        return switch (status) {
+            case LiveProviderCatalogNative.START_READY -> {
+                LiveProviderCatalogNative.Provider provider = LiveProviderCatalogNative.get(
+                        LiveProviderCatalogNative.providerForModel(modelId));
+                yield getString(R.string.live_provider_gemini_ready,
+                        provider == null ? "Gemini" : provider.name());
+            }
+            case LiveProviderCatalogNative.START_API_KEY_REQUIRED -> isOpenAiLiveModel(modelId)
+                    ? getString(R.string.openai_api_key_missing) : getString(R.string.key_missing);
+            case LiveProviderCatalogNative.START_REGION_REQUIRED -> getString(R.string.live_provider_region_required);
+            case LiveProviderCatalogNative.START_WORKSPACE_REQUIRED -> getString(R.string.live_provider_workspace_required);
+            case LiveProviderCatalogNative.START_BROKER_REQUIRED -> {
+                LiveProviderCatalogNative.Provider provider = LiveProviderCatalogNative.get(
+                        LiveProviderCatalogNative.providerForModel(modelId));
+                yield getString(R.string.live_provider_broker_required,
+                        provider == null ? "Live" : provider.name());
+            }
+            case LiveProviderCatalogNative.START_INVALID_PROVIDER -> getString(R.string.live_provider_unrecognized);
+            default -> getString(R.string.live_provider_call_blocked);
+        };
+    }
+
+    private void showProviderReadinessBlock(int status) {
+        int message = switch (status) {
+            case LiveProviderCatalogNative.START_API_KEY_REQUIRED -> isOpenAiLiveModel(preferences.getString(
+                    LIVE_MODEL_PREFERENCE, GeminiAPIKeyValidator.REQUIRED_MODEL_ID))
+                    ? R.string.openai_api_key_missing : R.string.key_missing;
+            case LiveProviderCatalogNative.START_REGION_REQUIRED -> R.string.live_provider_region_required;
+            case LiveProviderCatalogNative.START_WORKSPACE_REQUIRED -> R.string.live_provider_workspace_required;
+            case LiveProviderCatalogNative.START_BROKER_REQUIRED -> R.string.live_provider_call_blocked;
+            case LiveProviderCatalogNative.START_INVALID_PROVIDER -> R.string.live_provider_unrecognized;
+            default -> R.string.live_provider_call_blocked;
+        };
+        String selectedModel = preferences.getString(LIVE_MODEL_PREFERENCE, GeminiAPIKeyValidator.REQUIRED_MODEL_ID);
+        if (status == LiveProviderCatalogNative.START_API_KEY_REQUIRED && needsWelcome()
+                && !isOpenAiLiveModel(selectedModel)) {
+            showWelcome(true, message);
+        } else {
+            showSettings(true, message);
+        }
+    }
+
     private void chooseLiveModel(Button button) {
         if (backupBusy || settingsSaving || destroyed) return;
         if (liveModelPicker != null && liveModelPicker.isShowing()) {
@@ -2414,6 +2867,9 @@ public final class MainActivity extends Activity implements ActiveCall.Listener,
                 }
                 String display = model.displayName() + " (" + model.id() + ")";
                 button.setText(getString(R.string.settings_live_model_selected, display));
+                if (liveProviderStatusLabel != null) {
+                    liveProviderStatusLabel.setText(liveProviderStatusText(model.id()));
+                }
                 setNotice(0);
             });
         });
@@ -2538,7 +2994,17 @@ public final class MainActivity extends Activity implements ActiveCall.Listener,
             return;
         }
         pendingConversation = conversation;
-        if (!keys.hasKey()) {
+        String selectedLiveModel = preferences.getString(
+                LIVE_MODEL_PREFERENCE, GeminiAPIKeyValidator.REQUIRED_MODEL_ID);
+        int providerReadiness = liveProviderReadinessStatus(selectedLiveModel);
+        if (providerReadiness != LiveProviderCatalogNative.START_READY) {
+            openAiCallPending = isOpenAiLiveModel(selectedLiveModel)
+                    && providerReadiness == LiveProviderCatalogNative.START_API_KEY_REQUIRED;
+            showProviderReadinessBlock(providerReadiness);
+            return;
+        }
+        openAiCallPending = false;
+        if (!isOpenAiLiveModel(selectedLiveModel) && !keys.hasKey()) {
             if (needsWelcome()) showWelcome(true, R.string.key_missing);
             else showSettings(true, R.string.key_missing);
             return;
@@ -2585,29 +3051,38 @@ public final class MainActivity extends Activity implements ActiveCall.Listener,
             return;
         }
         HistoryStore.Conversation conversation = pendingConversation;
+        if (isOpenAiLiveModel(preferences.getString(
+                LIVE_MODEL_PREFERENCE, GeminiAPIKeyValidator.REQUIRED_MODEL_ID))) {
+            startCallAfterHistory(Collections.emptyList(), conversation);
+            return;
+        }
         load(keys::readAll, apiKeys -> {
             if (!visible || !starting) return;
-            if (apiKeys.isEmpty()) {
-                showSettings(true, R.string.key_missing);
-            } else if (conversation == null) {
-                startCall(apiKeys, null, Collections.emptyList());
-            } else {
-                load(() -> history.entries(conversation.id()), entries -> {
-                    if (!visible || !starting) return;
-                    if (entries.isEmpty()) {
-                        starting = false;
-                        setNotice(R.string.history_error);
-                    } else {
-                        startCall(apiKeys, conversation, entries);
-                    }
-                }, () -> {
-                    starting = false;
-                    setNotice(R.string.history_error);
-                });
-            }
+            if (apiKeys.isEmpty()) showSettings(true, R.string.key_missing);
+            else startCallAfterHistory(apiKeys, conversation);
         }, () -> {
             starting = false;
             if (visible) showSettings(true, R.string.key_error);
+        });
+    }
+
+    private void startCallAfterHistory(List<String> apiKeys, HistoryStore.Conversation conversation) {
+        if (!visible || !starting) return;
+        if (conversation == null) {
+            startCall(apiKeys, null, Collections.emptyList());
+            return;
+        }
+        load(() -> history.entries(conversation.id()), entries -> {
+            if (!visible || !starting) return;
+            if (entries.isEmpty()) {
+                starting = false;
+                setNotice(R.string.history_error);
+            } else {
+                startCall(apiKeys, conversation, entries);
+            }
+        }, () -> {
+            starting = false;
+            setNotice(R.string.history_error);
         });
     }
 
@@ -2630,6 +3105,20 @@ public final class MainActivity extends Activity implements ActiveCall.Listener,
         boolean systemPromptEnabled = preferences.getBoolean(SYSTEM_PROMPT_ENABLED_PREFERENCE, true);
         String liveModelId = preferences.getString(
                 LIVE_MODEL_PREFERENCE, GeminiAPIKeyValidator.REQUIRED_MODEL_ID);
+        int liveProviderId = LiveProviderCatalogNative.providerForModel(liveModelId);
+        int providerReadiness = liveProviderReadinessStatus(liveModelId);
+        if (providerReadiness != LiveProviderCatalogNative.START_READY) {
+            starting = false;
+            showProviderReadinessBlock(providerReadiness);
+            return;
+        }
+        LiveProviderCatalogNative.Provider nativeProvider = LiveProviderCatalogNative.get(liveProviderId);
+        if (nativeProvider == null || !("gemini".equals(nativeProvider.key())
+                || "openai".equals(nativeProvider.key()))) {
+            starting = false;
+            setNotice(R.string.live_provider_call_blocked);
+            return;
+        }
         String instruction = preferences.getString(systemPromptKey(), defaultAssistantInstruction());
         if (!systemPromptEnabled) instruction = "";
         String greeting = preferences.getString(GREETING_PREFERENCE, getString(R.string.settings_greeting_default));
@@ -3371,6 +3860,7 @@ public final class MainActivity extends Activity implements ActiveCall.Listener,
         settingsDirty = null;
         capturePromptDraft = null;
         if (destination != Screen.SETTINGS) {
+            metaCameraPermissionStatusLabel = null;
             if (metaUnregistrationConfirmation != null) metaUnregistrationConfirmation.dismiss();
             metaUnregistrationButton = null;
             promptDrafts.clear();

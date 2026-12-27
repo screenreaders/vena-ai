@@ -64,5 +64,5 @@
     <string name="diagnostics_local_test_interrupted">Test lokalny został przerwany przed zakończeniem; nie zapisano jego wyniku.</string>
     <string name="diagnostics_local_test_call_active">Przed osobnym testem lokalnym zakończ rozmowę. Wynik kolejki danych z rozmowy jest pokazany powyżej.</string>
     <string name="author_vena_story_heading">Idea aplikacji Vena AI</string>
-    <string name="author_vena_story">Vena AI wspiera osoby niewidome i słabowidzące w samodzielnym poznawaniu otoczenia oraz uzyskiwaniu dostępu do informacji. Aplikacja wykorzystuje rozmowę z asystentem AI i obraz z kamery, aby pomagać w codziennych sytuacjach. Jej celem jest wspierać samodzielność, a nie zastępować relacje, umiejętności ani psa przewodnika.</string>
+    <string name="author_vena_story">Vena AI została stworzona przez Tadeusza Rogowskiego. Wspiera osoby niewidome i słabowidzące w samodzielnym poznawaniu otoczenia oraz uzyskiwaniu dostępu do informacji. Jej celem jest wspierać samodzielność, a nie zastępować relacje, umiejętności ani psa przewodnika.</string>
 </resources>

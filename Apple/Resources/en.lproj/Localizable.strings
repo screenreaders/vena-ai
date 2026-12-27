@@ -42,6 +42,7 @@
 "call.camera_back" = "Back";
 "call.photo" = "Take photo";
 "call.photo_saved" = "Photo saved.";
+"camera.switched_to_phone" = "Meta glasses camera is unavailable. Switched to the iPhone camera.";
 "call.photo_failed" = "Could not take the photo.";
 "call.photo_permission" = "Allow Vena AI to add photos in Settings.";
 "call.light_disable" = "Turn off flashlight";
@@ -86,6 +87,14 @@
 "settings.models_section" = "AI models";
 "settings.greeting" = "Greeting";
 "settings.live_model" = "Gemini Live model";
+"settings.live_provider" = "Live provider";
+"settings.qwen_region" = "Qwen region";
+"settings.qwen_workspace" = "Qwen workspace ID";
+"settings.provider_unavailable" = "Secure provider backend is not configured. Live calls are disabled.";
+"live.provider.broker_required" = "The secure provider backend is not configured. No call was started.";
+"live.provider.region_required" = "Choose a Qwen region before starting a call.";
+"live.provider.workspace_required" = "Enter a Qwen workspace ID before starting a call.";
+"live.provider.invalid_configuration" = "The selected live provider and model do not match, or the configuration is invalid.";
 "settings.refresh_live_models" = "Refresh available models";
 "settings.live_models_empty" = "No models are currently available. Refresh the list or check the API key.";
 "settings.live_models_refreshing" = "Refreshing available models…";

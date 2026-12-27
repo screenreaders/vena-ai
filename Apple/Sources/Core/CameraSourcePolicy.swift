@@ -1,4 +1,5 @@
 import Foundation
+import VenaLiveCore
 
 enum CameraSourcePolicy {
     enum Source: Equatable, Sendable {
@@ -20,9 +21,54 @@ enum CameraSourcePolicy {
         glassesConnected: Bool,
         metaCameraUnavailableForCurrentConnection: Bool = false
     ) -> Source {
-        guard automaticSelectionEnabled else { return .phone }
-        guard connectionStateKnown else { return .waiting }
-        guard !metaCameraUnavailableForCurrentConnection else { return .phone }
-        return glassesConnected ? .meta : .phone
+        let source = preferredSourceCode(
+            automaticSelectionEnabled ? 1 : 0,
+            connectionStateKnown ? 1 : 0,
+            glassesConnected ? 1 : 0,
+            metaCameraUnavailableForCurrentConnection ? 1 : 0
+        )
+        switch source {
+        case VENA_CAMERA_SOURCE_META: return .meta
+        case VENA_CAMERA_SOURCE_PHONE: return .phone
+        default: return .waiting
+        }
+    }
+
+    static func preferredSourceCode(
+        _ automaticSelectionEnabled: Int32,
+        _ connectionStateKnown: Int32,
+        _ metaAvailable: Int32,
+        _ streamUnavailable: Int32
+    ) -> Int32 {
+        vena_camera_source_preferred(
+            automaticSelectionEnabled,
+            connectionStateKnown,
+            metaAvailable,
+            streamUnavailable
+        )
+    }
+
+    static func retryDelayMilliseconds(failures: UInt32) -> UInt32 {
+        vena_camera_retry_delay_ms(failures)
+    }
+
+    static func frameIsFresh(receivedUptimeNanoseconds: Int64, nowUptimeNanoseconds: Int64) -> Bool {
+        frameIsFresh(
+            receivedUptimeNanoseconds: receivedUptimeNanoseconds,
+            nowUptimeNanoseconds: nowUptimeNanoseconds,
+            maximumAgeNanoseconds: VENA_CAMERA_FRAME_MAX_AGE_NS
+        )
+    }
+
+    static func frameIsFresh(
+        receivedUptimeNanoseconds: Int64,
+        nowUptimeNanoseconds: Int64,
+        maximumAgeNanoseconds: Int64
+    ) -> Bool {
+        vena_camera_frame_is_fresh(
+            receivedUptimeNanoseconds,
+            nowUptimeNanoseconds,
+            maximumAgeNanoseconds
+        ) != 0
     }
 }

@@ -95,6 +95,7 @@
     <string name="camera_enable">कैमरा चालू करें</string>
     <string name="camera_disable">कैमरा बंद करें</string>
     <string name="camera_error">चुना गया कैमरा उपलब्ध नहीं है।</string>
+    <string name="camera_switched_to_phone">Meta कैमरा उपलब्ध नहीं है। फ़ोन कैमरे पर स्विच किया गया।</string>
     <string name="lens_back">पीछे का कैमरा</string>
     <string name="lens_front">सामने का कैमरा</string>
     <string name="permission_mic">Gemini से बात करने के लिए Android सेटिंग में माइक्रोफ़ोन की अनुमति दें।</string>
@@ -230,4 +231,14 @@
     <string name="local_tts_speed_value">बोलने की गति: %1$d%%</string>
     <string name="local_tts_volume">स्थानीय आवाज़ का वॉल्यूम</string>
     <string name="local_tts_volume_value">बोलने का वॉल्यूम: %1$d%%</string>
+    <string name="settings_live_provider">लाइव प्रदाता</string>
+    <string name="settings_qwen_config_info">निम्न फ़ील्ड केवल Qwen चुने जाने पर उपयोग किए जाते हैं। विश्वसनीय टोकन ब्रोकर भी आवश्यक है; उसके बिना कॉल अवरुद्ध रहेंगे।</string>
+    <string name="settings_qwen_region">Qwen क्षेत्र</string>
+    <string name="settings_qwen_workspace">Qwen वर्कस्पेस आईडी</string>
+    <string name="live_provider_unrecognized">प्रदाता कॉन्फ़िगरेशन पहचाना नहीं गया। कॉल शुरू नहीं की गई।</string>
+    <string name="live_provider_gemini_ready">%1$s तैयार है। आवश्यकता होने पर Android मीडिया अनुमतियाँ माँगी जाएँगी।</string>
+    <string name="live_provider_call_blocked">ज़रूरी टोकन ब्रोकर या कॉन्फ़िगरेशन जुड़ा नहीं है। कॉल शुरू नहीं की गई।</string>
+    <string name="live_provider_broker_required">%1$s: ज़रूरी टोकन ब्रोकर या कॉन्फ़िगरेशन जुड़ा नहीं है। कॉल शुरू नहीं की गई।</string>
+    <string name="live_provider_region_required">कॉल शुरू करने से पहले Qwen क्षेत्र दर्ज करें।</string>
+    <string name="live_provider_workspace_required">कॉल शुरू करने से पहले Qwen वर्कस्पेस आईडी दर्ज करें।</string>
 </resources>

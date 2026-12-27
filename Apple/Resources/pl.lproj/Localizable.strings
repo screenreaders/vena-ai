@@ -42,6 +42,7 @@
 "call.camera_back" = "Tylny";
 "call.photo" = "Zrób zdjęcie";
 "call.photo_saved" = "Zdjęcie zostało zapisane.";
+"camera.switched_to_phone" = "Kamera okularów Meta jest niedostępna. Przełączono na kamerę telefonu.";
 "call.photo_failed" = "Nie udało się zrobić zdjęcia.";
 "call.photo_permission" = "Zezwól aplikacji Vena AI na dodawanie zdjęć w Ustawieniach.";
 "call.light_disable" = "Wyłącz latarkę";
@@ -86,6 +87,14 @@
 "settings.models_section" = "Modele AI";
 "settings.greeting" = "Powitanie";
 "settings.live_model" = "Model Gemini Live";
+"settings.live_provider" = "Dostawca rozmów na żywo";
+"settings.qwen_region" = "Region Qwen";
+"settings.qwen_workspace" = "Identyfikator przestrzeni Qwen";
+"settings.provider_unavailable" = "Bezpieczne połączenie z dostawcą nie jest skonfigurowane. Rozmowy są wyłączone.";
+"live.provider.broker_required" = "Bezpieczny broker dostawcy nie jest skonfigurowany. Nie uruchomiono rozmowy.";
+"live.provider.region_required" = "Przed rozpoczęciem rozmowy wybierz region Qwen.";
+"live.provider.workspace_required" = "Przed rozpoczęciem rozmowy wpisz identyfikator przestrzeni Qwen.";
+"live.provider.invalid_configuration" = "Wybrany dostawca i model nie pasują do siebie albo konfiguracja jest nieprawidłowa.";
 "settings.refresh_live_models" = "Odśwież dostępne modele";
 "settings.live_models_empty" = "Brak dostępnych modeli. Odśwież listę lub sprawdź klucz API.";
 "settings.live_models_refreshing" = "Odświeżanie dostępnych modeli…";

@@ -7,6 +7,10 @@ import android.content.pm.PackageManager;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
+
+import org.json.JSONException;
+import org.json.JSONObject;
 
 import java.io.IOException;
 import java.util.ArrayDeque;
@@ -20,7 +24,8 @@ import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.function.Consumer;
 
-final class ActiveCall implements GeminiLive.Listener {
+final class ActiveCall implements GeminiLive.Listener, OpenAiLiveTransport.Listener {
+    private static final String OPENAI_LIVE_MODEL_ID = OpenAiLiveTransport.MODEL_ID;
     private static final String HISTORY_RECORDING_PREFERENCE = "history_recording_enabled";
     enum MediaState { OFF, STARTING, ON, ERROR }
 
@@ -64,6 +69,7 @@ final class ActiveCall implements GeminiLive.Listener {
     private final android.content.SharedPreferences preferences;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final GeminiLive gemini;
+    private final OpenAiLiveTransport liveTransport;
     private final CallSounds sounds;
     private final PhoneFlashlight flashlight;
     private final boolean echoProtection;
@@ -106,10 +112,18 @@ final class ActiveCall implements GeminiLive.Listener {
     private CommunicationAudio audioRoute;
     private CameraFeed camera;
     private volatile byte[] latestWearableJpeg;
+    private volatile long latestWearableFrameReceivedUptimeNs = -1;
     private boolean wearableCameraInUse;
     private boolean phoneCameraInUse;
     private boolean wearableAvailabilityKnown;
     private boolean wearableDeviceConnected;
+    private boolean metaCameraStreamUnavailable;
+    private int metaCameraFailureCount;
+    private int metaCameraRetryGeneration;
+    private Runnable metaCameraRetry;
+    private int metaFrameWatchdogGeneration;
+    private Runnable metaFrameWatchdog;
+    private Runnable metaCameraStartTimeout;
     private ScreenFeed screenFeed;
     private ScreenFeed screenshotFeed;
     private PendingScreenshot pendingScreenshot;
@@ -147,15 +161,29 @@ final class ActiveCall implements GeminiLive.Listener {
         transcript = new ArrayList<>(history);
         microphoneState = microphoneAllowed ? MediaState.STARTING : MediaState.OFF;
         cameraState = cameraAllowed ? MediaState.STARTING : MediaState.OFF;
-        gemini = new GeminiLive(liveModelId, instruction, greeting, voiceName, history, this);
+        if (OPENAI_LIVE_MODEL_ID.equals(liveModelId)) {
+            gemini = null;
+            liveTransport = new OpenAiLiveTransport(context, instruction, greeting, voiceName, history,
+                    cameraAllowed, this);
+            liveTransport.setListener(this);
+        } else {
+            gemini = new GeminiLive(liveModelId, instruction, greeting, voiceName, history, this);
+            liveTransport = null;
+        }
         sounds = CallSounds.get(context);
         flashlight = new PhoneFlashlight(context, main, listener::onStateChanged);
     }
 
     void start(List<String> keys) {
+        MediaDiagnostics.beginLiveCall(preferences);
+        if (liveTransport != null) {
+            apiKeys = List.of();
+            apiKey = null;
+            liveTransport.start();
+            return;
+        }
         apiKeys = GeminiAPIKeyFileParser.normalize(keys);
         apiKey = apiKeys.get(0);
-        MediaDiagnostics.beginLiveCall(preferences);
         if (localTtsEnabled && localSpeaker == null) {
             Locale language = Locale.forLanguageTag(context.getString(R.string.prompt_language));
             localSpeaker = new LocalTranscriptSpeaker(context, language, localTtsVoiceSelection,
@@ -169,6 +197,26 @@ final class ActiveCall implements GeminiLive.Listener {
 
     void start(String key) {
         start(List.of(key));
+    }
+
+    private int replaceMicrophoneSource() {
+        return liveTransport == null ? gemini.replaceMicrophone() : liveTransport.replaceMicrophone();
+    }
+
+    private int replaceCameraSource() {
+        return liveTransport == null ? gemini.replaceCamera() : liveTransport.replaceCamera();
+    }
+
+    private GeminiLive.MediaTokens pauseInputs() {
+        if (liveTransport == null) return gemini.pauseInputs();
+        liveTransport.setMicrophoneEnabled(false);
+        return new GeminiLive.MediaTokens(replaceMicrophoneSource(), replaceCameraSource());
+    }
+
+    private boolean sendVideoFrame(int token, byte[] jpeg, long receivedUptimeNanos) {
+        if (liveTransport != null) return liveTransport.sendVideo(token, jpeg, receivedUptimeNanos);
+        gemini.video(token, jpeg, receivedUptimeNanos);
+        return true;
     }
 
     boolean wantsMicrophone() {
@@ -195,7 +243,11 @@ final class ActiveCall implements GeminiLive.Listener {
 
     void setCamera(boolean enabled) {
         if (isMediaPaused()) return;
-        if (enabled) stopScreenSharing(false);
+        if (enabled) {
+            stopScreenSharing(false);
+            metaCameraStreamUnavailable = false;
+            metaCameraFailureCount = 0;
+        }
         stopCamera();
         cameraState = enabled ? MediaState.STARTING : MediaState.OFF;
         cameraEnableCue = enabled;
@@ -228,7 +280,11 @@ final class ActiveCall implements GeminiLive.Listener {
     }
 
     boolean sendText(String message) {
-        if (closed || !connected || !gemini.sendText(message)) return false;
+        if (closed || !connected) return false;
+        boolean sent = liveTransport != null
+                ? liveTransport.sendText(message)
+                : gemini.sendText(message);
+        if (!sent) return false;
         userText.setLength(0);
         userPosition = -1;
         onTranscript(false, message);
@@ -246,7 +302,7 @@ final class ActiveCall implements GeminiLive.Listener {
         paused = new MediaBeforePause(wantsMicrophone(), wantsCamera(), flashlightOn() || restoreFlashlight);
         cancelScreenshot("The call inputs were paused");
         restoreFlashlight = false;
-        GeminiLive.MediaTokens tokens = gemini.pauseInputs();
+        GeminiLive.MediaTokens tokens = pauseInputs();
         microphoneToken = tokens.microphone();
         cameraToken = tokens.camera();
         updateScreenPause();
@@ -358,6 +414,15 @@ final class ActiveCall implements GeminiLive.Listener {
         });
     }
 
+    private byte[] latestWearablePhotoFrame() {
+        byte[] frame = latestWearableJpeg;
+        long receivedUptimeNs = latestWearableFrameReceivedUptimeNs;
+        return frame != null && CameraSourcePolicy.frameIsFresh(
+                receivedUptimeNs,
+                android.os.SystemClock.elapsedRealtimeNanos(),
+                CameraSourcePolicy.maximumFrameAgeNanoseconds()) ? frame : null;
+    }
+
     private void captureImage(boolean screenshot, String name, boolean userNamed, Consumer<CallPhoto.Result> complete) {
         if (savingPhoto) {
             complete.accept(CallPhoto.Result.failed("A photo is already being saved"));
@@ -365,7 +430,7 @@ final class ActiveCall implements GeminiLive.Listener {
         }
         byte[] screen = screenshot && connected && !isMediaPaused() && screenFeed != null ? screenFeed.latest() : null;
         byte[] frame = screenshot ? screen : canTakePhoto()
-                ? wearableCameraInUse ? latestWearableJpeg : camera != null ? camera.photoFrame() : null
+                ? wearableCameraInUse ? latestWearablePhotoFrame() : camera != null ? camera.photoFrame() : null
                 : null;
         if (frame == null) {
             complete.accept(CallPhoto.Result.failed(screenshot ? "Start screen sharing before taking a screenshot"
@@ -463,7 +528,7 @@ final class ActiveCall implements GeminiLive.Listener {
     boolean startScreenSharing(MediaProjection projection, int width, int height, int density) {
         int generation = ++screenGeneration;
         ScreenFeed source = new ScreenFeed(context, projection, density, jpeg -> {
-            if (screenGeneration == generation) gemini.video(screenToken, jpeg);
+            if (screenGeneration == generation) sendVideoFrame(screenToken, jpeg, SystemClock.elapsedRealtimeNanos());
         }, () -> stopScreenSharing(true));
         try {
             source.start(width, height);
@@ -474,7 +539,7 @@ final class ActiveCall implements GeminiLive.Listener {
         stopCamera();
         cameraState = MediaState.OFF;
         restoreLight();
-        screenToken = gemini.replaceCamera();
+        screenToken = replaceCameraSource();
         screenFeed = source;
         sounds.play(CallSounds.Cue.ENABLE);
         listener.onStateChanged();
@@ -484,7 +549,7 @@ final class ActiveCall implements GeminiLive.Listener {
     private void updateScreenPause() {
         if (screenFeed == null) return;
         boolean suspend = isMediaPaused() || composingMessage;
-        if (!suspend) screenToken = gemini.replaceCamera();
+        if (!suspend) screenToken = replaceCameraSource();
         try { screenFeed.setPaused(suspend); }
         catch (RuntimeException error) { stopScreenSharing(false); }
     }
@@ -492,7 +557,7 @@ final class ActiveCall implements GeminiLive.Listener {
     void stopScreenSharing(boolean cue) {
         if (screenFeed == null) return;
         ++screenGeneration;
-        gemini.replaceCamera();
+        replaceCameraSource();
         ScreenFeed source = screenFeed;
         screenFeed = null;
         source.close();
@@ -516,7 +581,22 @@ final class ActiveCall implements GeminiLive.Listener {
     }
 
     private void startMicrophone() {
-        int token = microphoneToken = gemini.replaceMicrophone();
+        int token = microphoneToken = replaceMicrophoneSource();
+        if (liveTransport != null) {
+            if (!liveTransport.setMicrophoneEnabled(true)) {
+                microphoneState = MediaState.ERROR;
+                microphoneEnableCue = false;
+                listener.onStateChanged();
+                return;
+            }
+            microphoneStreaming = true;
+            microphoneState = MediaState.ON;
+            if (microphoneEnableCue) sounds.play(CallSounds.Cue.ENABLE);
+            microphoneEnableCue = false;
+            playConnectionCueWhenReady();
+            listener.onStateChanged();
+            return;
+        }
         CallAudio.Speaker playback = speaker;
         microphone = new CallAudio.Microphone(context, (pcm, length) ->
                 (!echoProtection || (!playback.mayEcho() && (localSpeaker == null || !localSpeaker.mayEcho())))
@@ -544,7 +624,8 @@ final class ActiveCall implements GeminiLive.Listener {
     }
 
     private void stopMicrophone() {
-        microphoneToken = gemini.replaceMicrophone();
+        microphoneToken = replaceMicrophoneSource();
+        if (liveTransport != null) liveTransport.setMicrophoneEnabled(false);
         releaseMicrophone();
     }
 
@@ -564,9 +645,9 @@ final class ActiveCall implements GeminiLive.Listener {
                 && new ApiKeyStore(context).preferences().getBoolean(
                         WearablesIntegration.AUTO_CAMERA_SOURCE_PREFERENCE, true);
         CameraSourcePolicy.Source source = CameraSourcePolicy.preferredSource(
-                automaticSelection, wearableAvailabilityKnown, wearableDeviceConnected);
+                automaticSelection, wearableAvailabilityKnown, wearableDeviceConnected, metaCameraStreamUnavailable);
         if (source == CameraSourcePolicy.Source.WAITING) {
-            int token = cameraToken = gemini.replaceCamera();
+            int token = cameraToken = replaceCameraSource();
             boolean monitoring = app.wearables().startDeviceMonitoring(
                     available -> main.post(() -> onWearableAvailabilityChanged(available)));
             if (!monitoring) {
@@ -581,7 +662,7 @@ final class ActiveCall implements GeminiLive.Listener {
             wearableAvailabilityKnown = false;
             wearableDeviceConnected = false;
         }
-        int token = cameraToken = gemini.replaceCamera();
+        int token = cameraToken = replaceCameraSource();
         if (source == CameraSourcePolicy.Source.META) {
             startMetaCamera(app, token);
         } else {
@@ -592,9 +673,18 @@ final class ActiveCall implements GeminiLive.Listener {
     private void onWearableAvailabilityChanged(boolean connectedDevice) {
         if (closed) return;
         boolean changed = !wearableAvailabilityKnown || wearableDeviceConnected != connectedDevice;
+        boolean wasUsingMeta = wearableCameraInUse;
         wearableAvailabilityKnown = true;
         wearableDeviceConnected = connectedDevice;
-        if (changed) applyPreferredCameraSource();
+        if (changed) {
+            cancelMetaCameraRetry();
+            metaCameraStreamUnavailable = false;
+            metaCameraFailureCount = 0;
+            if (!connectedDevice && wasUsingMeta) {
+                listener.onMediaNotice(R.string.camera_switched_to_phone);
+            }
+            applyPreferredCameraSource();
+        }
     }
 
     private void applyPreferredCameraSource() {
@@ -604,7 +694,7 @@ final class ActiveCall implements GeminiLive.Listener {
                 && new ApiKeyStore(context).preferences().getBoolean(
                         WearablesIntegration.AUTO_CAMERA_SOURCE_PREFERENCE, true);
         CameraSourcePolicy.Source source = CameraSourcePolicy.preferredSource(
-                automaticSelection, wearableAvailabilityKnown, wearableDeviceConnected);
+                automaticSelection, wearableAvailabilityKnown, wearableDeviceConnected, metaCameraStreamUnavailable);
         if (source == CameraSourcePolicy.Source.WAITING
                 || (source == CameraSourcePolicy.Source.META && wearableCameraInUse)
                 || (source == CameraSourcePolicy.Source.PHONE && phoneCameraInUse)) return;
@@ -615,48 +705,164 @@ final class ActiveCall implements GeminiLive.Listener {
     }
 
     private void startMetaCamera(ProactiviewApp app, int token) {
+        stopMetaFrameWatchdog();
+        cancelMetaCameraStartTimeout();
         setCameraSource(false, true);
         latestWearableJpeg = null;
-        Runnable unavailable = () -> {
-            if (closed || token != cameraToken) return;
-            stopCamera();
-            cameraState = MediaState.ERROR;
-            cameraEnableCue = false;
-            restoreLight();
-            listener.onStateChanged();
+        latestWearableFrameReceivedUptimeNs = SystemClock.elapsedRealtimeNanos();
+        metaCameraStartTimeout = () -> {
+            if (!closed && token == cameraToken && wearableCameraInUse && cameraState == MediaState.STARTING) {
+                handleMetaCameraFailure(token, true);
+            }
         };
-        app.wearables().startCamera(new WearablesIntegration.Listener() {
-            @Override public void onStreamingStarted() {
-                main.post(() -> {
-                    if (closed || token != cameraToken) return;
-                    cameraState = MediaState.ON;
-                    if (cameraEnableCue) sounds.play(CallSounds.Cue.ENABLE);
-                    cameraEnableCue = false;
-                    listener.onStateChanged();
-                });
+        main.postDelayed(metaCameraStartTimeout, 8000);
+        try {
+            app.wearables().startCamera(new WearablesIntegration.Listener() {
+                @Override public void onStreamingStarted() {
+                    main.post(() -> markMetaCameraStreaming(token));
+                }
+
+                @Override public void onFrame(byte[] jpeg, int width, int height, long presentationTimeUs) {
+                    if (closed || token != cameraToken || jpeg == null || jpeg.length == 0) return;
+                    // DAT presentationTimeUs uses a different clock domain; measure monotonic receipt time here.
+                    long receivedUptimeNs = SystemClock.elapsedRealtimeNanos();
+                    if (!CameraSourcePolicy.frameIsFresh(
+                            receivedUptimeNs,
+                            SystemClock.elapsedRealtimeNanos(),
+                            CameraSourcePolicy.maximumFrameAgeNanoseconds())) return;
+                    latestWearableJpeg = jpeg;
+                    latestWearableFrameReceivedUptimeNs = receivedUptimeNs;
+                    sendVideoFrame(token, jpeg, receivedUptimeNs);
+                    main.post(() -> markMetaCameraStreaming(token));
+                }
+
+                @Override public void onCameraPermissionRequired() {
+                    main.post(() -> {
+                        if (closed || token != cameraToken) return;
+                        listener.requestWearableCameraPermission();
+                        fallbackMetaToPhone(token, false);
+                    });
+                }
+
+                @Override public void onError(String message) {
+                    main.post(() -> handleMetaCameraFailure(token, true));
+                }
+            }, metaCameraQuality);
+        } catch (RuntimeException error) {
+            handleMetaCameraFailure(token, true);
+        }
+    }
+
+    private void markMetaCameraStreaming(int token) {
+        if (closed || token != cameraToken || !wearableCameraInUse) return;
+        cancelMetaCameraStartTimeout();
+        if (metaCameraFailureCount > 0 || metaCameraRetry != null) {
+            metaCameraFailureCount = 0;
+            metaCameraStreamUnavailable = false;
+            cancelMetaCameraRetry();
+        }
+        if (cameraState != MediaState.STARTING) return;
+        cameraState = MediaState.ON;
+        startMetaFrameWatchdog(token);
+        if (cameraEnableCue) sounds.play(CallSounds.Cue.ENABLE);
+        cameraEnableCue = false;
+        listener.onStateChanged();
+    }
+
+    private void handleMetaCameraFailure(int token, boolean retryable) {
+        if (closed || token != cameraToken || !wearableCameraInUse) return;
+        if (retryable) metaCameraFailureCount = Math.min(metaCameraFailureCount + 1, 31);
+        fallbackMetaToPhone(token, retryable);
+    }
+
+    private void fallbackMetaToPhone(int token, boolean retryable) {
+        if (closed || token != cameraToken || !wearableCameraInUse) return;
+        metaCameraStreamUnavailable = true;
+        stopMetaFrameWatchdog();
+        cancelMetaCameraStartTimeout();
+        stopCamera();
+        cameraState = MediaState.STARTING;
+        cameraEnableCue = false;
+        listener.onMediaNotice(R.string.camera_switched_to_phone);
+        startCamera();
+        listener.onStateChanged();
+        if (retryable) scheduleMetaCameraRetry();
+    }
+
+    private void startMetaFrameWatchdog(int token) {
+        stopMetaFrameWatchdog();
+        int generation = metaFrameWatchdogGeneration;
+        latestWearableFrameReceivedUptimeNs = SystemClock.elapsedRealtimeNanos();
+        Runnable watchdog = new Runnable() {
+            @Override public void run() {
+                if (closed || token != cameraToken || generation != metaFrameWatchdogGeneration || !wearableCameraInUse) return;
+                if (!CameraSourcePolicy.frameIsFresh(
+                        latestWearableFrameReceivedUptimeNs,
+                        SystemClock.elapsedRealtimeNanos(),
+                        CameraSourcePolicy.maximumFrameAgeNanoseconds())) {
+                    handleMetaCameraFailure(token, true);
+                    return;
+                }
+                main.postDelayed(this, 500);
             }
-            @Override public void onFrame(byte[] jpeg, int width, int height, long presentationTimeUs) {
-                if (closed || token != cameraToken) return;
-                latestWearableJpeg = jpeg;
-                gemini.video(token, jpeg);
-            }
-            @Override public void onCameraPermissionRequired() {
-                main.post(() -> {
-                    if (closed || token != cameraToken) return;
-                    if (!listener.requestWearableCameraPermission()) unavailable.run();
-                });
-            }
-            @Override public void onError(String message) {
-                main.post(() -> {
-                    if (closed || token != cameraToken) return;
-                    stopCamera();
-                    cameraState = MediaState.ERROR;
-                    cameraEnableCue = false;
-                    listener.onMediaNotice(R.string.camera_error);
-                    listener.onStateChanged();
-                });
-            }
-        }, metaCameraQuality);
+        };
+        metaFrameWatchdog = watchdog;
+        main.postDelayed(watchdog, 500);
+    }
+
+    private void stopMetaFrameWatchdog() {
+        metaFrameWatchdogGeneration++;
+        if (metaFrameWatchdog != null) main.removeCallbacks(metaFrameWatchdog);
+        metaFrameWatchdog = null;
+    }
+
+    private void cancelMetaCameraStartTimeout() {
+        if (metaCameraStartTimeout != null) main.removeCallbacks(metaCameraStartTimeout);
+        metaCameraStartTimeout = null;
+    }
+
+    private void cancelMetaCameraRetry() {
+        metaCameraRetryGeneration++;
+        if (metaCameraRetry != null) main.removeCallbacks(metaCameraRetry);
+        metaCameraRetry = null;
+    }
+
+    private boolean automaticMetaCameraSelectionEnabled() {
+        ProactiviewApp app = (ProactiviewApp) context.getApplicationContext();
+        return app.wearables().isAvailable()
+                && new ApiKeyStore(context).preferences().getBoolean(
+                        WearablesIntegration.AUTO_CAMERA_SOURCE_PREFERENCE, true);
+    }
+
+    private void scheduleMetaCameraRetry() {
+        cancelMetaCameraRetry();
+        if (closed || !connected || cameraState == MediaState.OFF || isMediaPaused() || composingMessage
+                || !wearableAvailabilityKnown || !wearableDeviceConnected
+                || !metaCameraStreamUnavailable || !automaticMetaCameraSelectionEnabled()) return;
+        ProactiviewApp app = (ProactiviewApp) context.getApplicationContext();
+        app.wearables().checkCameraPermissionStatus(granted -> main.post(() -> {
+            if (!Boolean.TRUE.equals(granted) || closed || !connected || cameraState == MediaState.OFF
+                    || isMediaPaused() || composingMessage || !wearableAvailabilityKnown
+                    || !wearableDeviceConnected || !metaCameraStreamUnavailable
+                    || !automaticMetaCameraSelectionEnabled()) return;
+            int generation = ++metaCameraRetryGeneration;
+            int expectedCameraToken = cameraToken;
+            long delayMs = CameraSourcePolicy.retryDelayMilliseconds(metaCameraFailureCount);
+            Runnable retry = () -> {
+                if (generation != metaCameraRetryGeneration || cameraToken != expectedCameraToken
+                        || closed || !connected || cameraState == MediaState.OFF || isMediaPaused() || composingMessage
+                        || !wearableAvailabilityKnown || !wearableDeviceConnected
+                        || !metaCameraStreamUnavailable || !automaticMetaCameraSelectionEnabled()) return;
+                metaCameraRetry = null;
+                metaCameraStreamUnavailable = false;
+                stopCamera();
+                cameraState = MediaState.STARTING;
+                startCamera();
+                listener.onStateChanged();
+            };
+            metaCameraRetry = retry;
+            main.postDelayed(retry, delayMs);
+        }));
     }
 
     private void startPhoneCamera(int token) {
@@ -683,7 +889,8 @@ final class ActiveCall implements GeminiLive.Listener {
                 setFlashlight(true);
             }
         } : null;
-        camera = new CameraFeed(context, frontCamera, phoneCameraQuality, jpeg -> gemini.video(token, jpeg), () -> {
+        camera = new CameraFeed(context, frontCamera, phoneCameraQuality,
+                (jpeg, receivedUptimeNs) -> sendVideoFrame(token, jpeg, receivedUptimeNs), () -> {
             if (closed || token != cameraToken) return;
             cameraState = MediaState.ON;
             if (cameraEnableCue) sounds.play(CallSounds.Cue.ENABLE);
@@ -701,24 +908,38 @@ final class ActiveCall implements GeminiLive.Listener {
         if (phoneCameraInUse == phone && wearableCameraInUse == meta) return;
         phoneCameraInUse = phone;
         wearableCameraInUse = meta;
-        if (!meta) latestWearableJpeg = null;
+        if (!meta) {
+            latestWearableJpeg = null;
+            latestWearableFrameReceivedUptimeNs = -1;
+        }
         listener.onCameraSourceChanged();
     }
 
     void retryCameraAfterWearablePermission() {
-        if (closed || !connected || !wantsCamera() || !wearableCameraInUse) return;
-        releaseCamera();
+        if (closed || !connected || cameraState == MediaState.OFF || !wearableAvailabilityKnown
+                || !wearableDeviceConnected || (!wearableCameraInUse && !metaCameraStreamUnavailable)) return;
+        cancelMetaCameraRetry();
+        stopMetaFrameWatchdog();
+        metaCameraStreamUnavailable = false;
+        metaCameraFailureCount = 0;
+        stopCamera();
         cameraState = MediaState.STARTING;
         startCamera();
         listener.onStateChanged();
     }
 
     private void stopCamera() {
-        cameraToken = gemini.replaceCamera();
+        cancelMetaCameraRetry();
+        stopMetaFrameWatchdog();
+        cancelMetaCameraStartTimeout();
+        cameraToken = replaceCameraSource();
         releaseCamera();
     }
 
     private void releaseCamera() {
+        cancelMetaCameraRetry();
+        stopMetaFrameWatchdog();
+        cancelMetaCameraStartTimeout();
         startupLightAllowed = false;
         boolean sourceChanged = phoneCameraInUse || wearableCameraInUse;
         if (wearableCameraInUse) {
@@ -727,6 +948,7 @@ final class ActiveCall implements GeminiLive.Listener {
         phoneCameraInUse = false;
         wearableCameraInUse = false;
         latestWearableJpeg = null;
+        latestWearableFrameReceivedUptimeNs = -1;
         if (camera != null) {
             camera.close();
             camera = null;
@@ -804,15 +1026,19 @@ final class ActiveCall implements GeminiLive.Listener {
         connected = true;
         localTtsSuppressUntilUserTurn = false;
         status = R.string.call_connected;
-        if (speaker == null) {
+        if (audioRoute == null) {
             audioRoute = new CommunicationAudio(context);
-            speaker = new CallAudio.Speaker(() -> main.post(() -> {
-                if (closed) return;
+            if (liveTransport == null) {
+                speaker = new CallAudio.Speaker(() -> main.post(() -> {
+                    if (closed) return;
+                    playbackReady = true;
+                    playConnectionCueWhenReady();
+                }), () -> main.post(() -> {
+                    if (!closed) listener.onCallEnded(R.string.call_audio_error);
+                }));
+            } else {
                 playbackReady = true;
-                playConnectionCueWhenReady();
-            }), () -> main.post(() -> {
-                if (!closed) listener.onCallEnded(R.string.call_audio_error);
-            }));
+            }
         }
         wasConnected = true;
         if (microphone == null && wantsMicrophone()) startMicrophone();
@@ -898,7 +1124,7 @@ final class ActiveCall implements GeminiLive.Listener {
         if (!fromGemini && !interruptedTranscript) localTtsSuppressUntilUserTurn = false;
         StringBuilder builder = fromGemini ? geminiText : userText;
         builder.append(text);
-        if (LocalTtsPlaybackPolicy.shouldSpeakTranscript(
+        if (liveTransport == null && LocalTtsPlaybackPolicy.shouldSpeakTranscript(
                 fromGemini, localTtsEnabled, interruptedTranscript || localTtsSuppressUntilUserTurn)
                 && !text.trim().isEmpty()) {
             LocalTranscriptSpeaker tts = localSpeaker;
@@ -948,6 +1174,74 @@ final class ActiveCall implements GeminiLive.Listener {
         listener.onCallEnded(status);
     }
 
+    @Override
+    public void onFailure(Throwable error) {
+        if (closed) return;
+        connected = false;
+        status = R.string.openai_live_error;
+        MediaDiagnostics.flush(preferences);
+        listener.onCallEnded(R.string.openai_live_error);
+    }
+
+    @Override
+    public void onToolRequested(OpenAiLiveTransport.ToolCall tool) {
+        if (liveTransport == null || closed || tool == null) return;
+        JSONObject output = new JSONObject();
+        switch (tool.name()) {
+            case "end_call" -> {
+                try {
+                    output.put("success", true).put("message", "Call ended by user request");
+                } catch (JSONException ignored) { return; }
+                if (liveTransport.sendToolResponse(tool.callId(), output)) {
+                    listener.onCallEnded(R.string.call_ended);
+                } else {
+                    listener.onCallEnded(R.string.openai_live_error);
+                }
+            }
+            case "take_photo" -> {
+                if (!connected || composingMessage || cameraState != MediaState.ON) {
+                    sendOpenAiToolFailure(tool.callId(), "The camera is unavailable");
+                    return;
+                }
+                captureImage(false, null, false, result -> {
+                    JSONObject response = new JSONObject();
+                    try {
+                        response.put("success", result.error() == null);
+                        if (result.error() != null) response.put("error", result.error());
+                    } catch (JSONException ignored) { return; }
+                    if (!liveTransport.sendToolResponse(tool.callId(), response)) {
+                        listener.onCallEnded(R.string.openai_live_error);
+                    }
+                });
+            }
+            case "set_device_light" -> {
+                if (!tool.arguments().has("enabled")) {
+                    sendOpenAiToolFailure(tool.callId(), "The enabled value is required");
+                    return;
+                }
+                LightResult result = setFlashlight(tool.arguments().optBoolean("enabled"));
+                try {
+                    output.put("success", result == LightResult.APPLIED);
+                    if (result != LightResult.APPLIED) output.put("error", result.error);
+                } catch (JSONException ignored) { return; }
+                if (!liveTransport.sendToolResponse(tool.callId(), output)) {
+                    listener.onCallEnded(R.string.openai_live_error);
+                }
+            }
+            default -> sendOpenAiToolFailure(tool.callId(), "Unsupported local tool");
+        }
+    }
+
+    private void sendOpenAiToolFailure(String callId, String message) {
+        if (liveTransport == null || closed) return;
+        try {
+            JSONObject output = new JSONObject().put("success", false).put("error", message);
+            if (!liveTransport.sendToolResponse(callId, output)) {
+                listener.onCallEnded(R.string.openai_live_error);
+            }
+        } catch (JSONException ignored) { }
+    }
+
     List<HistoryStore.Entry> transcript() {
         return transcript;
     }
@@ -970,7 +1264,8 @@ final class ActiveCall implements GeminiLive.Listener {
         MediaDiagnostics.flush(preferences);
         discardPendingLocalTtsAudio();
         main.removeCallbacksAndMessages(null);
-        gemini.close();
+        if (gemini != null) gemini.close();
+        if (liveTransport != null) liveTransport.close();
         cancelScreenshot("The call ended");
         stopScreenSharing(false);
         stopMicrophone();

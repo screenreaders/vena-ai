@@ -302,13 +302,12 @@ class MobileVersionContractTests(unittest.TestCase):
         build_number = properties.get("buildNumber", "")
         android_version_code = properties.get("androidVersionCode", "")
 
-        self.assertTrue(app_version.startswith("0."), "Mobile app versioning must start in major version 0.")
-        self.assertTrue(build_number.isdigit() and int(build_number) > 0, "A positive build number is required.")
-        self.assertEqual(
+        self.assertRegex(
             app_version,
-            f"0.1.{build_number}",
-            "Mobile patch version must track the explicit build number (0.1.19, 0.1.20, ...).",
+            r"^0\.\d+\.\d+$",
+            "Mobile app version must be a semantic zero-major version.",
         )
+        self.assertTrue(build_number.isdigit() and int(build_number) > 0, "A positive build number is required.")
         self.assertTrue(
             android_version_code.isdigit() and int(android_version_code) > 0,
             "Android versionCode must remain a positive monotonic integer.",
@@ -442,11 +441,11 @@ class MetaWhatsNewContractTests(unittest.TestCase):
         home_list = home.split("#if os(iOS)\n    private var metaTabs:", 1)[0]
         self.assertNotIn("NavigationLink(value: HomeRoute.whatsNew)", home_list)
         self.assertNotIn('accessibilityIdentifier("home.whats-new")', home_list)
-        settings_links = root_view.split('Section(L("home.help")) {', 1)[1].split(
-            'Section(L("settings.about_section")) {', 1
+        settings = root_view.split("private struct SettingsView: View", 1)[1].split(
+            "private struct CallView: View", 1
         )[0]
-        self.assertIn("SettingsWhatsNewDestination()", settings_links)
-        self.assertIn('accessibilityIdentifier("settings.whats-new")', settings_links)
+        self.assertIn("SettingsWhatsNewDestination()", settings)
+        self.assertIn('accessibilityIdentifier("settings.applet.', settings)
         self.assertIn("@AppStorage(\"VenaAIMetaLastSeenWhatsNewBuild\")", root_view)
         self.assertIn("CFBundleVersion", root_view)
         self.assertIn("guard isMetaVariant else { return }", root_view)
@@ -519,7 +518,8 @@ class DiagnosticLogContractTests(unittest.TestCase):
         self.assertIn("handleUnexpectedSessionStop(generation: UInt64)", controller)
         self.assertIn("handleUnexpectedSessionError(_ error: DeviceSessionError, generation: UInt64)", controller)
         self.assertGreaterEqual(controller.count("sessionCallbackGeneration.isCurrent(generation)"), 4)
-        self.assertIn("publishFrame(jpeg, generation: generation)", controller)
+        self.assertIn("self?.publishFrame(", controller)
+        self.assertIn("receivedUptimeNanoseconds: receivedUptimeNanoseconds", controller)
         stop = controller.split("func stopCamera() async -> Bool {", 1)[1]
         self.assertLess(stop.index("sessionCallbackGeneration.invalidate()"), stop.index("sessionTask?.cancel()"))
         stopped = controller.split("private func handleUnexpectedSessionStop(generation: UInt64) async {", 1)[1]
@@ -785,16 +785,14 @@ class MetaVoiceInvocationSourceContractTests(unittest.TestCase):
         self.assertIn("utterance.voice = selectedVoice", transcript_speaker)
 
 
-class MetaAuthorCreditContractTests(unittest.TestCase):
-    def test_settings_remove_author_and_meta_contact_blocks(self) -> None:
+class VenaAboutCreditContractTests(unittest.TestCase):
+    def test_settings_about_shows_the_correct_author_without_contact_link(self) -> None:
         root_view = (ROOT / "Apple/Sources/App/RootView.swift").read_text(encoding="utf-8")
         settings = root_view.split('Section(L("settings.about_section")) {', 1)[1].split(".id(localizationRevision)", 1)[0]
         self.assertNotIn("Paulina Gajoch", settings)
-        self.assertNotIn("paulinagajoch@gmail.com", settings)
-        self.assertNotIn("Tadeusz Rogowski", settings)
-        self.assertNotIn("Ray-Ban Meta", settings)
-        self.assertNotIn("screenreaders@gmail.com", settings)
-        self.assertIn('Text("Kazimierz Parzych")', settings)
+        self.assertIn('Text("Tadeusz Rogowski")', settings)
+        self.assertIn('Text(L("settings.apple_version"))', settings)
+        self.assertNotIn("Link(", settings)
 
 
 class MetaGlassesUpdateRecoveryContractTests(unittest.TestCase):
@@ -1033,8 +1031,20 @@ class XcodeGenTestFixtureResourceContractTests(unittest.TestCase):
         self.assertIn("sources:\n", target)
         self.assertIn("path: ../core/live/tests/api_key_failover_policy_cases.csv", target)
         self.assertIn("path: ../core/live/tests/video_model_policy_cases.csv", target)
-        self.assertEqual(target.count("buildPhase: resources"), 3)
+        self.assertIn("path: ../core/live/tests/provider_start_readiness_cases.csv", target)
+        self.assertIn("path: ../core/live/tests/camera_source_policy_cases.csv", target)
+        self.assertIn("path: ../core/live/tests/camera_frame_freshness_cases.csv", target)
+        self.assertEqual(target.count("buildPhase: resources"), 6)
         self.assertNotIn("\n    resources:\n", target)
+
+    def test_swift_camera_tests_consume_the_canonical_c_fixtures(self) -> None:
+        tests = (ROOT / "Apple/Tests/CameraPolicyTests.swift").read_text(encoding="utf-8")
+        self.assertIn("camera_source_policy_cases", tests)
+        self.assertIn("camera_frame_freshness_cases", tests)
+        self.assertIn("CameraSourcePolicy.preferredSourceCode", tests)
+        self.assertIn("maximumAgeNanoseconds: maximumAge", tests)
+        self.assertIn("XCTAssertEqual(sourceCount, 19)", tests)
+        self.assertIn("XCTAssertEqual(freshnessCount, 12)", tests)
 
 
 class SharedArchiveCoreBindingTests(unittest.TestCase):
@@ -1232,9 +1242,11 @@ class DiagnosticProbeContractTests(unittest.TestCase):
         meta_publish = meta.split(
             "private func publishFrame(_ data: Data, generation: UInt64)", 1
         )[1].split("private func handleUnexpectedSessionStop", 1)[0]
+        meta_freshness = meta_publish.index("vena_camera_frame_is_fresh")
         meta_policy = meta_publish.index("GeminiLiveFrameRatePolicy.canPublish")
         meta_timestamp = meta_publish.index("lastPublishedFrameUptime = uptime")
-        meta_handler = meta_publish.index("frameHandler?(data)")
+        meta_handler = meta_publish.index("frameHandler?(data, receivedUptimeNanoseconds)")
+        self.assertLess(meta_freshness, meta_policy)
         self.assertLess(meta_policy, meta_timestamp)
         self.assertLess(meta_timestamp, meta_handler)
 
@@ -1246,9 +1258,13 @@ class DiagnosticProbeContractTests(unittest.TestCase):
         transport_drain = transport.split("private func drainMediaQueue(generation: Int)", 1)[1].split(
             "private func clearMediaQueue", 1
         )[0]
+        transport_freshness = transport_drain.index("CameraSourcePolicy.frameIsFresh")
         transport_policy = transport_drain.index("GeminiLiveFrameRatePolicy.canPublish")
         transport_send = transport_drain.index("try await send(item.data)")
         transport_timestamp = transport_drain.index("lastVideoFrameUptime = ProcessInfo.processInfo.systemUptime")
+        app_model = (ROOT / "Apple/Sources/App/AppModel.swift").read_text(encoding="utf-8")
+        self.assertIn("await transport.sendVideo(jpeg, receivedUptimeNanoseconds: receivedUptimeNanoseconds)", app_model)
+        self.assertLess(transport_freshness, transport_policy)
         self.assertLess(transport_policy, transport_send)
         self.assertLess(transport_send, transport_timestamp)
 

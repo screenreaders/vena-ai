@@ -95,6 +95,7 @@
     <string name="camera_enable">Aktifkan kamera</string>
     <string name="camera_disable">Nonaktifkan kamera</string>
     <string name="camera_error">Kamera yang dipilih tidak tersedia.</string>
+    <string name="camera_switched_to_phone">Kamera Meta tidak tersedia. Beralih ke kamera ponsel.</string>
     <string name="lens_back">Kamera belakang</string>
     <string name="lens_front">Kamera depan</string>
     <string name="permission_mic">Izinkan akses mikrofon di setelan Android untuk berbicara dengan Gemini.</string>
@@ -230,4 +231,14 @@
     <string name="local_tts_speed_value">Kecepatan bicara: %1$d%%</string>
     <string name="local_tts_volume">Volume suara lokal</string>
     <string name="local_tts_volume_value">Volume bicara: %1$d%%</string>
+    <string name="settings_live_provider">Penyedia live</string>
+    <string name="settings_qwen_config_info">Kolom berikut hanya digunakan saat Qwen dipilih. Broker token tepercaya tetap diperlukan; panggilan akan tetap diblokir tanpanya.</string>
+    <string name="settings_qwen_region">Wilayah Qwen</string>
+    <string name="settings_qwen_workspace">ID ruang kerja Qwen</string>
+    <string name="live_provider_unrecognized">Konfigurasi penyedia tidak dikenali. Panggilan tidak dimulai.</string>
+    <string name="live_provider_gemini_ready">%1$s siap. Izin media Android akan diminta bila diperlukan.</string>
+    <string name="live_provider_call_blocked">Broker token atau konfigurasi yang diperlukan belum terhubung. Panggilan tidak dimulai.</string>
+    <string name="live_provider_broker_required">%1$s: broker token atau konfigurasi yang diperlukan belum terhubung. Panggilan tidak dimulai.</string>
+    <string name="live_provider_region_required">Masukkan wilayah Qwen sebelum memulai panggilan.</string>
+    <string name="live_provider_workspace_required">Masukkan ID ruang kerja Qwen sebelum memulai panggilan.</string>
 </resources>

@@ -30,19 +30,23 @@ import java.io.ByteArrayOutputStream;
 import java.nio.ByteBuffer;
 import java.util.Arrays;
 import java.util.Collections;
-import java.util.function.Consumer;
 
 final class CameraFeed {
     private static final long FRAME_INTERVAL_MS = 1000;
     private static final long MAX_PHOTO_AGE_MS = 3000;
 
-    private record Frame(long capturedAt, byte[] jpeg) {}
+    private record Frame(long receivedUptimeNs, byte[] jpeg) {}
+
+    @FunctionalInterface
+    interface FrameHandler {
+        void onFrame(byte[] jpeg, long receivedUptimeNs);
+    }
 
     private final CameraManager manager;
     private final DisplayManager displays;
     private final boolean front;
     private final CameraFrameQuality quality;
-    private final Consumer<byte[]> frames;
+    private final FrameHandler frames;
     private final Runnable started;
     private final Runnable failed;
     private final Runnable initiallyDark;
@@ -64,7 +68,7 @@ final class CameraFeed {
     private int sensorOrientation;
     private boolean continuousFocus;
 
-    CameraFeed(Context context, boolean front, CameraFrameQuality quality, Consumer<byte[]> frames,
+    CameraFeed(Context context, boolean front, CameraFrameQuality quality, FrameHandler frames,
                Runnable started, Runnable failed, Runnable initiallyDark) {
         manager = context.getSystemService(CameraManager.class);
         displays = context.getSystemService(DisplayManager.class);
@@ -214,13 +218,13 @@ final class CameraFeed {
     private void onImage(ImageReader reader) {
         if (closed) return;
         try (Image image = reader.acquireLatestImage()) {
-            long now = SystemClock.elapsedRealtime();
-            if (image == null || now < nextFrameAt) return;
-            nextFrameAt = now + FRAME_INTERVAL_MS;
-            byte[] jpeg = encode(image, now);
+            long nowNs = SystemClock.elapsedRealtimeNanos();
+            if (image == null || nowNs / 1_000_000L < nextFrameAt) return;
+            nextFrameAt = nowNs / 1_000_000L + FRAME_INTERVAL_MS;
+            byte[] jpeg = encode(image, nowNs / 1_000_000L);
             if (!closed) {
-                latestFrame = new Frame(now, jpeg);
-                frames.accept(jpeg);
+                latestFrame = new Frame(nowNs, jpeg);
+                frames.onFrame(jpeg, nowNs);
                 if (!receivedFrame) {
                     receivedFrame = true;
                     main.post(started);
@@ -310,9 +314,14 @@ final class CameraFeed {
     }
 
     byte[] photoFrame() {
+        if (closed) return null;
         Frame frame = latestFrame;
-        return closed || frame == null || SystemClock.elapsedRealtime() - frame.capturedAt() > MAX_PHOTO_AGE_MS
-                ? null : frame.jpeg();
+        long maximumAgeNs = Math.min(
+                MAX_PHOTO_AGE_MS * 1_000_000L,
+                CameraSourcePolicy.maximumFrameAgeNanoseconds());
+        if (frame == null || !CameraSourcePolicy.frameIsFresh(
+                frame.receivedUptimeNs(), SystemClock.elapsedRealtimeNanos(), maximumAgeNs)) return null;
+        return frame.jpeg();
     }
 
     private void fail() {

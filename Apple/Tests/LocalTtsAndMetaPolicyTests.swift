@@ -176,7 +176,7 @@ final class LocalTtsAndMetaPolicyTests: XCTestCase {
         XCTAssertTrue(actionBody.contains("accessibilityLabel"))
     }
 
-    func testAboutKeepsTheIOSVersionCreditAndRemovesAuthorsFromHome() throws {
+    func testAboutShowsTheCorrectAuthorAndIOSVersionWithoutContactLink() throws {
         let source = try String(
             contentsOf: URL(fileURLWithPath: #filePath)
                 .deletingLastPathComponent()
@@ -190,8 +190,9 @@ final class LocalTtsAndMetaPolicyTests: XCTestCase {
 
         XCTAssertFalse(home.contains("AuthorsView()"))
         XCTAssertFalse(home.contains("home.authors"))
-        XCTAssertTrue(about.contains("Text(\"Kazimierz Parzych\")"))
+        XCTAssertTrue(about.contains("Text(\"Tadeusz Rogowski\")"))
         XCTAssertTrue(about.contains("settings.apple_version"))
+        XCTAssertFalse(about.contains("Link("))
     }
 
     func testAppendingTranscriptWhenDisabledIsIgnoredAndReenabledCapturesNewText() {

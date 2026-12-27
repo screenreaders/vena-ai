@@ -10,7 +10,7 @@ settings:
     HEADER_SEARCH_PATHS: "$(inherited) $(SRCROOT)/../core/archive/include $(SRCROOT)/../core/live/include"
     SWIFT_INCLUDE_PATHS: "$(inherited) $(SRCROOT)/../core/archive/include $(SRCROOT)/../core/live/include"
     MARKETING_VERSION: 0.1.20
-    CURRENT_PROJECT_VERSION: 20
+    CURRENT_PROJECT_VERSION: 21
     CODE_SIGN_STYLE: Automatic
     ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
 
@@ -29,11 +29,15 @@ targets:
       - Sources
       - path: ../core/archive/vena_archive_policy.c
       - path: ../core/live/vena_live_frame_rate_policy.c
+      - path: ../core/live/vena_camera_source_policy.c
       - path: ../core/live/vena_live_api_key_failover_policy.c
       - path: ../core/live/vena_live_video_model_policy.c
+      - path: ../core/live/vena_live_provider_catalog.c
+      - path: ../core/live/vena_settings_applet_catalog.c
       - path: Resources
     resources:
       - path: Resources/gemini_system_instruction_pl.txt
+      - path: Resources/OpenAiMedia.html
     dependencies:
       - package: MetaWearablesDAT
         product: MWDATCore
@@ -115,8 +119,11 @@ targets:
       - Sources
       - path: ../core/archive/vena_archive_policy.c
       - path: ../core/live/vena_live_frame_rate_policy.c
+      - path: ../core/live/vena_camera_source_policy.c
       - path: ../core/live/vena_live_api_key_failover_policy.c
       - path: ../core/live/vena_live_video_model_policy.c
+      - path: ../core/live/vena_live_provider_catalog.c
+      - path: ../core/live/vena_settings_applet_catalog.c
       - path: Resources
     resources:
       - path: Resources/gemini_system_instruction_pl.txt
@@ -153,6 +160,12 @@ targets:
       - path: ../core/live/tests/api_key_failover_policy_cases.csv
         buildPhase: resources
       - path: ../core/live/tests/video_model_policy_cases.csv
+        buildPhase: resources
+      - path: ../core/live/tests/provider_start_readiness_cases.csv
+        buildPhase: resources
+      - path: ../core/live/tests/camera_source_policy_cases.csv
+        buildPhase: resources
+      - path: ../core/live/tests/camera_frame_freshness_cases.csv
         buildPhase: resources
     dependencies:
       - target: Proactiview-iOS-Meta

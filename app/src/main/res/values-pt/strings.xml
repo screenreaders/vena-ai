@@ -95,6 +95,7 @@
     <string name="camera_enable">Ativar câmera</string>
     <string name="camera_disable">Desativar câmera</string>
     <string name="camera_error">A câmera selecionada não está disponível.</string>
+    <string name="camera_switched_to_phone">A câmera Meta não está disponível. Foi alternado para a câmera do telefone.</string>
     <string name="lens_back">Câmera traseira</string>
     <string name="lens_front">Câmera frontal</string>
     <string name="permission_mic">Permita o acesso ao microfone nas configurações do Android para conversar com o Gemini.</string>
@@ -230,4 +231,14 @@
     <string name="local_tts_speed_value">Velocidade da fala: %1$d%%</string>
     <string name="local_tts_volume">Volume da voz local</string>
     <string name="local_tts_volume_value">Volume da fala: %1$d%%</string>
+    <string name="settings_live_provider">Provedor ao vivo</string>
+    <string name="settings_qwen_config_info">Os campos a seguir são usados somente quando o Qwen está selecionado. Um intermediário confiável de tokens também é necessário; sem ele, as chamadas permanecem bloqueadas.</string>
+    <string name="settings_qwen_region">Região do Qwen</string>
+    <string name="settings_qwen_workspace">ID do espaço de trabalho do Qwen</string>
+    <string name="live_provider_unrecognized">A configuração do provedor não é reconhecida. A chamada não foi iniciada.</string>
+    <string name="live_provider_gemini_ready">%1$s está pronto. As permissões de mídia do Android serão solicitadas quando necessário.</string>
+    <string name="live_provider_call_blocked">O intermediário de tokens ou a configuração necessária não está conectado. A chamada não foi iniciada.</string>
+    <string name="live_provider_broker_required">%1$s: o intermediário de tokens ou a configuração necessária não está conectado. A chamada não foi iniciada.</string>
+    <string name="live_provider_region_required">Informe uma região do Qwen antes de iniciar uma chamada.</string>
+    <string name="live_provider_workspace_required">Informe um ID do espaço de trabalho do Qwen antes de iniciar uma chamada.</string>
 </resources>

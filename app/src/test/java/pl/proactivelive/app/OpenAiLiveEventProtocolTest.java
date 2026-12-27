@@ -1,0 +1,68 @@
+package pl.proactivelive.app;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
+
+import org.json.JSONObject;
+import org.junit.Test;
+
+import java.util.List;
+
+public final class OpenAiLiveEventProtocolTest {
+    @Test
+    public void sessionLifecycleEventsAreRecognized() throws Exception {
+        OpenAiLiveEventProtocol protocol = new OpenAiLiveEventProtocol();
+
+        List<OpenAiLiveEventProtocol.Action> started = protocol.accept(
+                new JSONObject().put("type", "session.started"));
+        List<OpenAiLiveEventProtocol.Action> closed = protocol.accept(
+                new JSONObject().put("type", "session.closed"));
+
+        assertEquals(OpenAiLiveEventProtocol.Kind.SESSION_STARTED, started.get(0).kind());
+        assertEquals(OpenAiLiveEventProtocol.Kind.SESSION_CLOSED, closed.get(0).kind());
+    }
+
+    @Test
+    public void transcriptDeltasPreserveSpeakerAndText() throws Exception {
+        OpenAiLiveEventProtocol protocol = new OpenAiLiveEventProtocol();
+
+        OpenAiLiveEventProtocol.Action user = protocol.accept(
+                new JSONObject().put("type", "session.input_transcript.delta").put("delta", "Pytanie"))
+                .get(0);
+        OpenAiLiveEventProtocol.Action assistant = protocol.accept(
+                new JSONObject().put("type", "session.output_transcript.delta").put("delta", "Odpowiedź"))
+                .get(0);
+
+        assertEquals(OpenAiLiveEventProtocol.Kind.TRANSCRIPT, user.kind());
+        assertFalse(user.fromModel());
+        assertEquals("Pytanie", user.text());
+        assertTrue(assistant.fromModel());
+        assertEquals("Odpowiedź", assistant.text());
+    }
+
+    @Test
+    public void functionCallWaitsForCompletedResponseAndIsDeliveredOnce() throws Exception {
+        OpenAiLiveEventProtocol protocol = new OpenAiLiveEventProtocol();
+        JSONObject toolItem = new JSONObject().put("type", "function_call")
+                .put("call_id", "call-7").put("name", "take_photo")
+                .put("arguments", "{\"source\":\"camera\"}");
+        JSONObject call = new JSONObject().put("type", "response.event").put("delegation_id", "delegation-2")
+                .put("event", new JSONObject().put("type", "response.output_item.done").put("item", toolItem));
+        JSONObject completed = new JSONObject().put("type", "response.event").put("delegation_id", "delegation-2")
+                .put("event", new JSONObject().put("type", "response.completed"));
+
+        assertTrue(protocol.accept(call).isEmpty());
+        assertTrue(protocol.accept(call).isEmpty());
+        List<OpenAiLiveEventProtocol.Action> actions = protocol.accept(completed);
+        assertEquals(1, actions.size());
+        OpenAiLiveEventProtocol.Action action = actions.get(0);
+        assertEquals(OpenAiLiveEventProtocol.Kind.TOOL_REQUESTED, action.kind());
+        assertEquals("delegation-2", action.delegationId());
+        assertEquals("call-7", action.callId());
+        assertEquals("take_photo", action.name());
+        assertEquals("camera", action.arguments().getString("source"));
+        assertEquals(OpenAiLiveEventProtocol.Kind.TURN_COMPLETE,
+                protocol.accept(completed).get(0).kind());
+    }
+}

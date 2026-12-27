@@ -4,10 +4,16 @@ project(proactiview_archive_core C)
 add_library(vena_archive SHARED
     portable_archive_jni.c
     portable_live_frame_rate_jni.c
+    vena_camera_source_policy_jni.c
+    vena_live_provider_jni.c
     ../../../../core/archive/vena_archive_policy.c
     ../../../../core/live/vena_live_frame_rate_policy.c
+    ../../../../core/live/vena_camera_source_policy.c
     ../../../../core/live/vena_live_api_key_failover_policy.c
     ../../../../core/live/vena_live_video_model_policy.c
+    ../../../../core/live/vena_live_provider_catalog.c
+    ../../../../core/live/vena_settings_applet_catalog.c
+    vena_settings_applet_jni.c
 )
 
 target_include_directories(vena_archive PRIVATE

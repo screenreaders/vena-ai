@@ -48,7 +48,8 @@ class AndroidVenaAiDiagnosticsAndVoiceContractTests(unittest.TestCase):
         body = source.split("private void showAuthors()", 1)[1].split("private void showDiagnostics()", 1)[0]
         polish = (RES / "values-pl/information.xml").read_text(encoding="utf-8")
         self.assertIn("R.string.author_vena_story", body)
-        self.assertIn("Vena AI wspiera osoby niewidome", polish)
+        self.assertIn("Vena AI została stworzona przez Tadeusza Rogowskiego", polish)
+        self.assertIn("Wspiera osoby niewidome i słabowidzące", polish)
 
     def test_settings_does_not_repeat_the_author_contact_list(self):
         source = MAIN.read_text(encoding="utf-8")

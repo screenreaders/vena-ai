@@ -78,6 +78,7 @@ actor GeminiLiveTransport {
         let data: Data
         let kind: String
         let enqueuedAt: TimeInterval
+        let frameReceivedUptimeNanoseconds: Int64?
     }
     private var mediaQueue: [QueuedMedia] = []
     private var queuedMediaBytes = 0
@@ -143,11 +144,28 @@ actor GeminiLiveTransport {
     }
 
     func sendVideo(_ jpeg: Data) {
+        sendVideo(
+            jpeg,
+            receivedUptimeNanoseconds: Int64(ProcessInfo.processInfo.systemUptime * 1_000_000_000)
+        )
+    }
+
+    func sendVideo(_ jpeg: Data, receivedUptimeNanoseconds: Int64) {
+        let nowUptimeNanoseconds = Int64(ProcessInfo.processInfo.systemUptime * 1_000_000_000)
+        guard CameraSourcePolicy.frameIsFresh(
+            receivedUptimeNanoseconds: receivedUptimeNanoseconds,
+            nowUptimeNanoseconds: nowUptimeNanoseconds
+        ) else {
+            droppedVideo += 1
+            continuation?.yield(.mediaDropped("wideo", droppedVideo))
+            return
+        }
         do {
             enqueueMedia(
                 try GeminiLiveConfiguration.realtimeVideoMessage(jpeg),
                 limit: 32 * 1_024,
-                kind: "wideo"
+                kind: "wideo",
+                frameReceivedUptimeNanoseconds: receivedUptimeNanoseconds
             )
         } catch {
             continuation?.finish(throwing: error)
@@ -337,7 +355,12 @@ actor GeminiLiveTransport {
         try await socket.send(.string(text))
     }
 
-    private func enqueueMedia(_ data: Data, limit: Int, kind: String) {
+    private func enqueueMedia(
+        _ data: Data,
+        limit: Int,
+        kind: String,
+        frameReceivedUptimeNanoseconds: Int64? = nil
+    ) {
         guard ready, socket != nil, queuedMediaBytes < limit else {
             if kind == "audio" {
                 droppedAudio += 1
@@ -353,7 +376,8 @@ actor GeminiLiveTransport {
         mediaQueue.append(QueuedMedia(
             data: data,
             kind: kind,
-            enqueuedAt: Date().timeIntervalSince1970
+            enqueuedAt: Date().timeIntervalSince1970,
+            frameReceivedUptimeNanoseconds: frameReceivedUptimeNanoseconds
         ))
         queuedMediaBytes += data.count
         let itemCount = mediaQueue.count
@@ -371,16 +395,24 @@ actor GeminiLiveTransport {
 
     private func drainMediaQueue(generation: Int) async {
         while !closed, ready, generation == mediaGeneration, let item = mediaQueue.first {
-            if item.kind == "wideo",
-               !GeminiLiveFrameRatePolicy.canPublish(
-                lastFrameUptime: lastVideoFrameUptime,
-                now: ProcessInfo.processInfo.systemUptime
-               ) {
-                mediaQueue.removeFirst()
-                queuedMediaBytes -= item.data.count
-                droppedVideo += 1
-                continuation?.yield(.mediaDropped(item.kind, droppedVideo))
-                continue
+            if item.kind == "wideo" {
+                let frameIsFresh = item.frameReceivedUptimeNanoseconds.map {
+                    CameraSourcePolicy.frameIsFresh(
+                        receivedUptimeNanoseconds: $0,
+                        nowUptimeNanoseconds: Int64(ProcessInfo.processInfo.systemUptime * 1_000_000_000)
+                    )
+                } ?? false
+                let frameRateAllowsPublish = GeminiLiveFrameRatePolicy.canPublish(
+                    lastFrameUptime: lastVideoFrameUptime,
+                    now: ProcessInfo.processInfo.systemUptime
+                )
+                if !frameIsFresh || !frameRateAllowsPublish {
+                    mediaQueue.removeFirst()
+                    queuedMediaBytes -= item.data.count
+                    droppedVideo += 1
+                    continuation?.yield(.mediaDropped(item.kind, droppedVideo))
+                    continue
+                }
             }
             do {
                 try await send(item.data)

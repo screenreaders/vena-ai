@@ -95,6 +95,7 @@
     <string name="camera_enable">Activar cámara</string>
     <string name="camera_disable">Desactivar cámara</string>
     <string name="camera_error">La cámara seleccionada no está disponible.</string>
+    <string name="camera_switched_to_phone">La cámara Meta no está disponible. Se cambió a la cámara del teléfono.</string>
     <string name="lens_back">Cámara trasera</string>
     <string name="lens_front">Cámara frontal</string>
     <string name="permission_mic">Permite el acceso al micrófono en los ajustes de Android para hablar con Gemini.</string>
@@ -230,4 +231,14 @@
     <string name="local_tts_speed_value">Velocidad del habla: %1$d%%</string>
     <string name="local_tts_volume">Volumen de la voz local</string>
     <string name="local_tts_volume_value">Volumen del habla: %1$d%%</string>
+    <string name="settings_live_provider">Proveedor de conversación en directo</string>
+    <string name="settings_qwen_config_info">Los siguientes campos solo se usan al seleccionar Qwen. También se necesita un intermediario de tokens de confianza; las llamadas permanecerán bloqueadas sin él.</string>
+    <string name="settings_qwen_region">Región de Qwen</string>
+    <string name="settings_qwen_workspace">ID del espacio de trabajo de Qwen</string>
+    <string name="live_provider_unrecognized">No se reconoce la configuración del proveedor. No se inició la llamada.</string>
+    <string name="live_provider_gemini_ready">%1$s está listo. Se solicitarán los permisos multimedia de Android cuando sean necesarios.</string>
+    <string name="live_provider_call_blocked">El intermediario de tokens o la configuración necesarios no están conectados. No se inició la llamada.</string>
+    <string name="live_provider_broker_required">%1$s: el intermediario de tokens o la configuración necesarios no están conectados. No se inició la llamada.</string>
+    <string name="live_provider_region_required">Introduce una región de Qwen antes de iniciar la llamada.</string>
+    <string name="live_provider_workspace_required">Introduce un ID del espacio de trabajo de Qwen antes de iniciar la llamada.</string>
 </resources>

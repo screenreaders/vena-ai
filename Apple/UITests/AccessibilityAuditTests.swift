@@ -26,11 +26,15 @@ final class AccessibilityAuditTests: XCTestCase {
         XCTAssertTrue(settingsTab.waitForExistence(timeout: 5))
         settingsTab.tap()
 
-        let diagnosticsLink = element(identifier: "settings.diagnostics")
-        scrollToHittable(diagnosticsLink)
-        XCTAssertTrue(diagnosticsLink.waitForExistence(timeout: 5))
-        XCTAssertTrue(diagnosticsLink.isHittable)
-        diagnosticsLink.tap()
+        openSettingsApplet("6")
+    }
+
+    private func openSettingsApplet(_ appletID: String) {
+        let applet = element(identifier: "settings.applet.\(appletID)")
+        scrollToHittable(applet, attempts: 16)
+        XCTAssertTrue(applet.waitForExistence(timeout: 5), "Missing settings applet \(appletID).")
+        XCTAssertTrue(applet.isHittable, "Settings applet \(appletID) is not reachable.")
+        applet.tap()
     }
 
     private func launchApp(with arguments: [String] = []) {
@@ -72,6 +76,7 @@ final class AccessibilityAuditTests: XCTestCase {
         XCTAssertTrue(element(identifier: "home.description").exists)
 
         ustawienia.tap()
+        openSettingsApplet("2")
         let geminiDisclosure = element(identifier: "settings.gemini-section")
         XCTAssertTrue(geminiDisclosure.waitForExistence(timeout: 5))
         scrollToHittable(geminiDisclosure)
@@ -298,11 +303,41 @@ final class AccessibilityAuditTests: XCTestCase {
         XCTAssertTrue(settingsTab.waitForExistence(timeout: 5))
         settingsTab.tap()
 
-        for identifier in ["settings.whats-new", "settings.help", "settings.diagnostics"] {
+        for identifier in ["settings.applet.5", "settings.applet.6", "settings.applet.7"] {
             let link = element(identifier: identifier)
             scrollToHittable(link, attempts: 16)
             XCTAssertTrue(link.waitForExistence(timeout: 5), identifier)
             XCTAssertTrue(link.isHittable, identifier)
+        }
+    }
+
+    func testSettingsAppletsOpenTheirOwnControls() throws {
+        let settingsTab = app.tabBars.buttons["Ustawienia"]
+        XCTAssertTrue(settingsTab.waitForExistence(timeout: 5))
+        settingsTab.tap()
+
+        let applets = [
+            ("1", "settings.conversation-transcription"),
+            ("2", "settings.live-provider"),
+            ("3", "settings.shake-enabled"),
+            ("4", "settings.phone-camera-quality"),
+            ("8", "settings.about.author")
+        ]
+        for (appletID, controlID) in applets {
+            let applet = element(identifier: "settings.applet.\(appletID)")
+            scrollToHittable(applet, attempts: 16)
+            XCTAssertTrue(applet.waitForExistence(timeout: 5), "Missing applet \(appletID).")
+            XCTAssertTrue(applet.isHittable, "Applet \(appletID) is not reachable.")
+            applet.tap()
+
+            let control = element(identifier: controlID)
+            scrollToHittable(control, attempts: 16)
+            XCTAssertTrue(control.waitForExistence(timeout: 5), "Applet \(appletID) did not expose \(controlID).")
+            XCTAssertTrue(control.isHittable, "Control \(controlID) is not reachable in applet \(appletID).")
+
+            let backToSettings = app.navigationBars.buttons["Ustawienia"]
+            XCTAssertTrue(backToSettings.waitForExistence(timeout: 5))
+            backToSettings.tap()
         }
     }
 
@@ -312,6 +347,7 @@ final class AccessibilityAuditTests: XCTestCase {
         settingsTab.tap()
 
         let toggle = app.switches["settings.system-instruction-enabled"]
+        openSettingsApplet("2")
         scrollToHittable(toggle, attempts: 16)
         XCTAssertTrue(toggle.waitForExistence(timeout: 5))
         XCTAssertTrue(toggle.isHittable)

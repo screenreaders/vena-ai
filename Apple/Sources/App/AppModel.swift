@@ -51,7 +51,8 @@ final class AppModel: ObservableObject {
     let settingsStore: AppSettingsStore
     private let fetchLiveModels: @Sendable (String) async throws -> [GeminiLiveModel]
     private let diagnosticProbeOverrides: DeviceDiagnosticProbeOverrides?
-    private let transport = GeminiLiveTransport()
+    private let transport = LiveCallTransport()
+    private let openAIKeyStore = OpenAIAPIKeyStore()
     private let audio = LiveAudioEngine()
     private let localTranscriptSpeaker = LocalTranscriptSpeaker()
 #if canImport(MWDATCore) && canImport(MWDATCamera)
@@ -71,6 +72,12 @@ final class AppModel: ObservableObject {
     private var diagnosticPCMBufferCount = 0
 #if canImport(MWDATCore) && canImport(MWDATCamera)
     private var diagnosticMetaFrameCount = 0
+    private var metaRetryTask: Task<Void, Never>?
+    private var metaRetryGeneration: UInt64 = 0
+    private var metaCameraFailureCount: UInt32 = 0
+    private var metaFrameWatchdogTask: Task<Void, Never>?
+    private var metaFrameWatchdogGeneration: UInt64 = 0
+    private var metaLastFrameReceivedUptimeNanoseconds: Int64?
 #endif
     private var preConnectionResponseAudio: [Data] = []
     private var shouldStartCameraForSession = false
@@ -104,14 +111,23 @@ final class AppModel: ObservableObject {
         self.fetchLiveModels = modelCatalogFetcher
         self.diagnosticProbeOverrides = diagnosticProbeOverrides
 #if canImport(MWDATCore) && canImport(MWDATCamera)
-        metaWearables.onConnectionChange = { [weak self] _ in
+        metaWearables.onConnectionChange = { [weak self] isConnected in
             Task { @MainActor in
                 guard let self else { return }
+                let wasUsingMetaCamera = self.isUsingMetaCamera
+                if !isConnected { self.stopMetaFrameWatchdog() }
+                self.metaCameraFailureCount = 0
                 self.metaCameraUnavailableForCurrentConnection = false
+                self.metaRetryGeneration &+= 1
+                self.metaRetryTask?.cancel()
+                self.metaRetryTask = nil
                 guard self.settings.automaticCameraSource,
-                      self.isCameraEnabled,
+                      self.isCameraRequestedEnabled,
                       self.callState == .connecting || self.callState == .connected || self.callState == .reconnecting else { return }
                 await self.applyCameraState(enabled: true)
+                if !isConnected && wasUsingMetaCamera && !self.isUsingMetaCamera {
+                    AccessibilityAnnouncer.announce(L("camera.switched_to_phone"))
+                }
             }
         }
         metaWearables.onUnexpectedSessionStop = { [weak self] in
@@ -150,6 +166,10 @@ final class AppModel: ObservableObject {
             let loadedSettings = try await settingsStore.load()
             AppLocalization.setLanguage(loadedSettings.languageCode)
             settings = loadedSettings
+            let resolvedProvider = LiveProviderCatalog.providerID(for: loadedSettings.liveModelName)
+            if resolvedProvider != VENA_LIVE_PROVIDER_INVALID {
+                settings.liveProviderID = resolvedProvider
+            }
 #if canImport(MWDATCore) && canImport(MWDATCamera)
             metaWearables.startMonitoring()
 #endif
@@ -163,9 +183,18 @@ final class AppModel: ObservableObject {
     func saveSettings(_ newSettings: AppSettings) async {
         let previousSettings = settings
         do {
-            try await settingsStore.save(newSettings)
-            AppLocalization.setLanguage(newSettings.languageCode)
-            settings = newSettings
+            let resolvedProvider = LiveProviderCatalog.providerID(for: newSettings.liveModelName)
+            guard resolvedProvider != VENA_LIVE_PROVIDER_INVALID,
+                  newSettings.liveProviderID == resolvedProvider,
+                  (resolvedProvider != VENA_LIVE_PROVIDER_QWEN || (!newSettings.qwenRegion.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !newSettings.qwenWorkspace.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)) else {
+                presentedError = "Provider/model mismatch or required Qwen region/workspace is missing."
+                return
+            }
+            var validatedSettings = newSettings
+            validatedSettings.liveProviderID = resolvedProvider
+            try await settingsStore.save(validatedSettings)
+            AppLocalization.setLanguage(validatedSettings.languageCode)
+            settings = validatedSettings
             if previousSettings.conversationTranscriptionEnabled != newSettings.conversationTranscriptionEnabled,
                !newSettings.conversationTranscriptionEnabled {
                 liveTranscript.removeAll()
@@ -197,6 +226,12 @@ final class AppModel: ObservableObject {
                 )
             }
 #if canImport(MWDATCore) && canImport(MWDATCamera)
+            if previousSettings.automaticCameraSource != newSettings.automaticCameraSource,
+               !newSettings.automaticCameraSource {
+                metaRetryGeneration &+= 1
+                metaRetryTask?.cancel()
+                metaRetryTask = nil
+            }
             if (previousSettings.automaticCameraSource != newSettings.automaticCameraSource
                 || previousSettings.phoneCameraFrameQuality != newSettings.phoneCameraFrameQuality
                 || previousSettings.metaCameraFrameQuality != newSettings.metaCameraFrameQuality),
@@ -351,6 +386,14 @@ final class AppModel: ObservableObject {
         return importedKeys.count
     }
 
+    func saveOpenAIAPIKey(_ key: String) throws {
+        try openAIKeyStore.save(key)
+    }
+
+    func hasOpenAIAPIKey() -> Bool {
+        (try? openAIKeyStore.read()) != nil
+    }
+
     func hasAPIKey() -> Bool {
         do { return !(try keyStore.readAll()).isEmpty }
         catch {
@@ -414,7 +457,7 @@ final class AppModel: ObservableObject {
 
         let (frames, continuation) = AsyncStream<Bool>.makeStream()
         do {
-            try await camera.start(position: position, quality: settings.phoneCameraFrameQuality) { jpeg in
+            try await camera.start(position: position, quality: settings.phoneCameraFrameQuality) { jpeg, _ in
                 continuation.yield(!jpeg.isEmpty)
                 continuation.finish()
             }
@@ -866,18 +909,46 @@ final class AppModel: ObservableObject {
         preConnectionResponseAudio.removeAll(keepingCapacity: true)
         callSounds.cancelPendingConnectionCue()
         diagnostic("start rozmowy")
-        let apiKeys: [String]
+        let providerID = settings.liveProviderID
+        let storedKeys: [String]
         do {
-            let storedKeys = try keyStore.readAll()
-            guard !storedKeys.isEmpty else {
-                presentedError = L("home.no_key")
-                return
+            if providerID == VENA_LIVE_PROVIDER_OPENAI {
+                storedKeys = try openAIKeyStore.read().map { [$0] } ?? []
+            } else {
+                storedKeys = try keyStore.readAll()
             }
-            apiKeys = storedKeys
         } catch {
             presentedError = error.localizedDescription
             return
         }
+        // Catalog's broker fact gates non-Gemini provider starts; here it represents
+        // the explicit local OpenAI WebRTC client path, not a server-side broker.
+        let readiness = LiveProviderCatalog.startStatus(
+            providerID: settings.liveProviderID,
+            modelUTF8: Array(settings.liveModelName.utf8),
+            hasAPIKey: !storedKeys.isEmpty,
+            hasBroker: providerID == VENA_LIVE_PROVIDER_OPENAI,
+            hasRegion: !settings.qwenRegion.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+            hasWorkspace: !settings.qwenWorkspace.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        )
+        guard readiness == VENA_LIVE_START_READY else {
+            let message: String
+            switch readiness {
+            case VENA_LIVE_START_API_KEY_REQUIRED:
+                message = L("home.no_key")
+            case VENA_LIVE_START_REGION_REQUIRED:
+                message = L("live.provider.region_required")
+            case VENA_LIVE_START_WORKSPACE_REQUIRED:
+                message = L("live.provider.workspace_required")
+            case VENA_LIVE_START_BROKER_REQUIRED:
+                message = L("live.provider.broker_required")
+            default:
+                message = L("live.provider.invalid_configuration")
+            }
+            presentedError = message
+            return
+        }
+        let apiKeys = storedKeys
 
         if settings.conversationTranscriptionEnabled {
             liveTranscript = conversation?.transcript ?? []
@@ -950,7 +1021,7 @@ final class AppModel: ObservableObject {
                 "Gemini video setup: videoEnabled=\(configuration.videoEnabled) " +
                 "proactiveVideo=\(configuration.videoEnabled) turnCoverage=\(turnCoverage)"
             )
-            activeConnectionAPIKeys = apiKeys
+            activeConnectionAPIKeys = settings.liveProviderID == VENA_LIVE_PROVIDER_OPENAI ? nil : apiKeys
             try await transport.connect(apiKeys: apiKeys, configuration: configuration)
         } catch {
             await finishWithError(error)
@@ -969,6 +1040,10 @@ final class AppModel: ObservableObject {
         remoteResponsePlaybackActive = false
         camera.stop()
 #if canImport(MWDATCore) && canImport(MWDATCamera)
+        stopMetaFrameWatchdog()
+        metaRetryGeneration &+= 1
+        metaRetryTask?.cancel()
+        metaRetryTask = nil
         let metaSessionStopped = await metaWearables.stopCamera()
         isUsingMetaCamera = false
         activeMetaCameraQuality = nil
@@ -1021,6 +1096,10 @@ final class AppModel: ObservableObject {
             guard isCameraEnabled else { return true }
 #if canImport(MWDATCore) && canImport(MWDATCamera)
             if isUsingMetaCamera {
+                stopMetaFrameWatchdog()
+                metaRetryGeneration &+= 1
+                metaRetryTask?.cancel()
+                metaRetryTask = nil
                 let stopped = await metaWearables.stopCamera()
                 guard stopped else {
                     isComposingMessage = false
@@ -1085,6 +1164,9 @@ final class AppModel: ObservableObject {
         if isCameraEnabled {
             camera.stop()
 #if canImport(MWDATCore) && canImport(MWDATCamera)
+            metaRetryGeneration &+= 1
+            metaRetryTask?.cancel()
+            metaRetryTask = nil
             await metaWearables.stopCamera()
             isUsingMetaCamera = false
             activeMetaCameraQuality = nil
@@ -1142,6 +1224,10 @@ final class AppModel: ObservableObject {
         if !enabled {
             camera.stop()
 #if canImport(MWDATCore) && canImport(MWDATCamera)
+            stopMetaFrameWatchdog()
+            metaRetryGeneration &+= 1
+            metaRetryTask?.cancel()
+            metaRetryTask = nil
             let metaSessionStopped = await metaWearables.stopCamera()
             isUsingMetaCamera = false
             activeMetaCameraQuality = nil
@@ -1168,6 +1254,7 @@ final class AppModel: ObservableObject {
             return
         }
         if isUsingMetaCamera {
+            stopMetaFrameWatchdog()
             let stopped = await metaWearables.stopCamera()
             isUsingMetaCamera = false
             activeMetaCameraQuality = nil
@@ -1183,8 +1270,10 @@ final class AppModel: ObservableObject {
         }
         do {
             let position: LiveCameraController.CameraPosition = isUsingFrontCamera ? .front : .back
-            try await camera.start(position: position, quality: settings.phoneCameraFrameQuality) { [transport] jpeg in
-                Task { await transport.sendVideo(jpeg) }
+            try await camera.start(position: position, quality: settings.phoneCameraFrameQuality) { [transport] jpeg, receivedUptimeNanoseconds in
+                Task {
+                    await transport.sendVideo(jpeg, receivedUptimeNanoseconds: receivedUptimeNanoseconds)
+                }
             }
             guard !isComposingMessage else {
                 camera.stop()
@@ -1423,6 +1512,9 @@ final class AppModel: ObservableObject {
             remoteResponsePlaybackActive = false
             camera.stop()
 #if canImport(MWDATCore) && canImport(MWDATCamera)
+            metaRetryGeneration &+= 1
+            metaRetryTask?.cancel()
+            metaRetryTask = nil
             await metaWearables.stopCamera()
             isUsingMetaCamera = false
             activeMetaCameraQuality = nil
@@ -1552,14 +1644,21 @@ final class AppModel: ObservableObject {
         localSpeechPlaybackActive = false
         remoteResponsePlaybackActive = false
         camera.stop()
-#if canImport(MWDATCore) && canImport(MWDATCamera)
-        await metaWearables.stopCamera()
-        isUsingMetaCamera = false
-        activeMetaCameraQuality = nil
-#endif
         #if os(macOS)
         await screenCapture.stop()
         #endif
+#if canImport(MWDATCore) && canImport(MWDATCamera)
+        stopMetaFrameWatchdog()
+        metaRetryGeneration &+= 1
+        metaRetryTask?.cancel()
+        metaRetryTask = nil
+        let metaSessionStopped = await metaWearables.stopCamera()
+        isUsingMetaCamera = false
+        activeMetaCameraQuality = nil
+        if !metaSessionStopped {
+            presentedError = metaWearables.lastError ?? L("meta.session_stop_timeout")
+        }
+#endif
         preConnectionResponseAudio.removeAll(keepingCapacity: true)
         await transport.close()
         callState = .failed(error.localizedDescription)
@@ -1670,9 +1769,34 @@ final class AppModel: ObservableObject {
     }
 
 #if canImport(MWDATCore) && canImport(MWDATCamera)
+    private func startPhoneCameraAfterMetaFailure() async {
+        guard isCameraRequestedEnabled,
+              callState == .connecting || callState == .connected || callState == .reconnecting else { return }
+        do {
+            let position: LiveCameraController.CameraPosition = isUsingFrontCamera ? .front : .back
+            try await camera.start(position: position, quality: settings.phoneCameraFrameQuality) { [transport] jpeg, receivedUptimeNanoseconds in
+                Task {
+                    await transport.sendVideo(jpeg, receivedUptimeNanoseconds: receivedUptimeNanoseconds)
+                }
+            }
+            isUsingFrontCamera = position == .front
+            isCameraEnabled = true
+            isCameraRequestedEnabled = true
+            AccessibilityAnnouncer.announce(L("camera.switched_to_phone"))
+        } catch {
+            isCameraEnabled = false
+            presentedError = error.localizedDescription
+        }
+    }
+
     private func handleMetaCameraFailure(_: String) async {
-        guard isUsingMetaCamera else { return }
+        guard isUsingMetaCamera,
+              isCameraRequestedEnabled,
+              settings.automaticCameraSource,
+              callState == .connecting || callState == .connected || callState == .reconnecting else { return }
+        stopMetaFrameWatchdog()
         metaCameraUnavailableForCurrentConnection = true
+        metaCameraFailureCount = min(metaCameraFailureCount + 1, 31)
         diagnostic("kamera Meta DAT: błąd strumienia")
         let metaSessionStopped = await metaWearables.stopCamera()
         isUsingMetaCamera = false
@@ -1681,15 +1805,75 @@ final class AppModel: ObservableObject {
         if !metaSessionStopped {
             presentedError = metaWearables.lastError ?? L("meta.session_stop_timeout")
         }
-        guard isCameraRequestedEnabled,
+        await startPhoneCameraAfterMetaFailure()
+        scheduleMetaCameraRetry()
+    }
+
+    private func scheduleMetaCameraRetry() {
+        guard settings.automaticCameraSource,
+              isCameraRequestedEnabled,
+              metaWearables.isDeviceConnected,
+              metaWearables.hasCheckedCameraPermission,
+              metaWearables.hasCameraPermission,
               callState == .connecting || callState == .connected || callState == .reconnecting else { return }
-        await applyCameraState(enabled: true)
+        metaRetryTask?.cancel()
+        metaRetryGeneration &+= 1
+        let generation = metaRetryGeneration
+        let delay = CameraSourcePolicy.retryDelayMilliseconds(failures: metaCameraFailureCount)
+        metaRetryTask = Task { [weak self] in
+            do {
+                try await Task.sleep(for: .milliseconds(Int(delay)))
+            } catch {
+                return
+            }
+            guard let self, self.metaRetryGeneration == generation,
+                  self.settings.automaticCameraSource,
+                  self.isCameraRequestedEnabled,
+                  self.metaWearables.isDeviceConnected,
+                  self.metaWearables.hasCheckedCameraPermission,
+                  self.metaWearables.hasCameraPermission,
+                  self.callState == .connecting || self.callState == .connected || self.callState == .reconnecting else { return }
+            self.metaRetryTask = nil
+            self.metaCameraUnavailableForCurrentConnection = false
+            await self.applyCameraState(enabled: true)
+        }
+    }
+
+    private func startMetaFrameWatchdog() {
+        stopMetaFrameWatchdog()
+        let generation = metaFrameWatchdogGeneration
+        metaLastFrameReceivedUptimeNanoseconds = Int64(ProcessInfo.processInfo.systemUptime * 1_000_000_000)
+        metaFrameWatchdogTask = Task { [weak self] in
+            while !Task.isCancelled {
+                do {
+                    try await Task.sleep(for: .milliseconds(500))
+                } catch {
+                    return
+                }
+                guard let self,
+                      self.metaFrameWatchdogGeneration == generation,
+                      self.isUsingMetaCamera else { return }
+                let now = Int64(ProcessInfo.processInfo.systemUptime * 1_000_000_000)
+                let received = self.metaLastFrameReceivedUptimeNanoseconds ?? 0
+                guard CameraSourcePolicy.frameIsFresh(
+                    receivedUptimeNanoseconds: received,
+                    nowUptimeNanoseconds: now
+                ) else {
+                    await self.handleMetaCameraFailure("stale_camera_frames")
+                    return
+                }
+            }
+        }
+    }
+
+    private func stopMetaFrameWatchdog() {
+        metaFrameWatchdogGeneration &+= 1
+        metaFrameWatchdogTask?.cancel()
+        metaFrameWatchdogTask = nil
+        metaLastFrameReceivedUptimeNanoseconds = nil
     }
 
     private func startMetaCameraIfPreferred() async -> Bool {
-        guard !isComposingMessage,
-              settings.automaticCameraSource,
-              metaWearables.isDeviceConnected else { return false }
         let permissionGranted = await metaWearables.checkCameraPermission()
         guard !isComposingMessage else { return true }
         let source = CameraSourcePolicy.preferredSource(
@@ -1706,9 +1890,11 @@ final class AppModel: ObservableObject {
            ) {
             isCameraEnabled = true
             isCameraRequestedEnabled = true
+            startMetaFrameWatchdog()
             return true
         }
         if isUsingMetaCamera {
+            stopMetaFrameWatchdog()
             let stopped = await metaWearables.stopCamera()
             isUsingMetaCamera = false
             activeMetaCameraQuality = nil
@@ -1719,14 +1905,26 @@ final class AppModel: ObservableObject {
         }
         do {
             camera.stop()
-            try await metaWearables.startCamera(quality: settings.metaCameraFrameQuality) { [weak self, transport] jpeg in
+            try await metaWearables.startCamera(quality: settings.metaCameraFrameQuality) { [weak self, transport] jpeg, receivedUptimeNanoseconds in
                 Task { @MainActor in
-                    guard let self else { return }
+                    guard let self,
+                          CameraSourcePolicy.frameIsFresh(
+                              receivedUptimeNanoseconds: receivedUptimeNanoseconds,
+                              nowUptimeNanoseconds: Int64(ProcessInfo.processInfo.systemUptime * 1_000_000_000)
+                          ) else { return }
+                    self.metaLastFrameReceivedUptimeNanoseconds = receivedUptimeNanoseconds
+                    if self.metaCameraFailureCount > 0 || self.metaRetryTask != nil {
+                        self.metaRetryGeneration &+= 1
+                        self.metaRetryTask?.cancel()
+                        self.metaRetryTask = nil
+                    }
+                    self.metaCameraFailureCount = 0
+                    self.metaCameraUnavailableForCurrentConnection = false
                     self.diagnosticMetaFrameCount += 1
                     if self.diagnosticMetaFrameCount == 1 || self.diagnosticMetaFrameCount.isMultiple(of: 10) {
                         self.diagnostic("kamera Meta DAT: klatka przekazana nr=\(self.diagnosticMetaFrameCount) bajty=\(jpeg.count)")
                     }
-                    await transport.sendVideo(jpeg)
+                    await transport.sendVideo(jpeg, receivedUptimeNanoseconds: receivedUptimeNanoseconds)
                 }
             }
             if isComposingMessage {
@@ -1740,6 +1938,7 @@ final class AppModel: ObservableObject {
             }
             isUsingMetaCamera = true
             activeMetaCameraQuality = settings.metaCameraFrameQuality
+            startMetaFrameWatchdog()
             isCameraEnabled = true
             isCameraRequestedEnabled = true
             isUsingFrontCamera = false
@@ -1748,12 +1947,16 @@ final class AppModel: ObservableObject {
             return true
         } catch {
             let metaSessionStopped = await metaWearables.stopCamera()
+            stopMetaFrameWatchdog()
             isUsingMetaCamera = false
             activeMetaCameraQuality = nil
+            metaCameraUnavailableForCurrentConnection = true
+            metaCameraFailureCount = min(metaCameraFailureCount + 1, 31)
             diagnostic("kamera Meta DAT: błąd uruchomienia")
             presentedError = metaSessionStopped
                 ? error.localizedDescription
                 : (metaWearables.lastError ?? L("meta.session_stop_timeout"))
+            scheduleMetaCameraRetry()
             return false
         }
     }
@@ -1768,8 +1971,10 @@ final class AppModel: ObservableObject {
 #endif
         let position: LiveCameraController.CameraPosition = camera.hasBackCamera ? .back : .front
         do {
-            try await camera.start(position: position, quality: settings.phoneCameraFrameQuality) { [transport] jpeg in
-                Task { await transport.sendVideo(jpeg) }
+            try await camera.start(position: position, quality: settings.phoneCameraFrameQuality) { [transport] jpeg, receivedUptimeNanoseconds in
+                Task {
+                    await transport.sendVideo(jpeg, receivedUptimeNanoseconds: receivedUptimeNanoseconds)
+                }
             }
             guard !isComposingMessage else {
                 camera.stop()

@@ -95,6 +95,7 @@
     <string name="camera_enable">カメラをオンにする</string>
     <string name="camera_disable">カメラをオフにする</string>
     <string name="camera_error">選択したカメラを利用できません。</string>
+    <string name="camera_switched_to_phone">Metaカメラを利用できないため、スマートフォンのカメラに切り替えました。</string>
     <string name="lens_back">背面カメラ</string>
     <string name="lens_front">前面カメラ</string>
     <string name="permission_mic">Gemini と話すには、Android の設定でマイクへのアクセスを許可してください。</string>
@@ -230,4 +231,14 @@
     <string name="local_tts_speed_value">読み上げ速度：%1$d%%</string>
     <string name="local_tts_volume">ローカル音声の音量</string>
     <string name="local_tts_volume_value">読み上げ音量：%1$d%%</string>
+    <string name="settings_live_provider">ライブプロバイダー</string>
+    <string name="settings_qwen_config_info">次の項目は Qwen を選択した場合にのみ使用されます。信頼できるトークンブローカーも必要です。未設定の場合、通話は開始できません。</string>
+    <string name="settings_qwen_region">Qwen のリージョン</string>
+    <string name="settings_qwen_workspace">Qwen ワークスペース ID</string>
+    <string name="live_provider_unrecognized">プロバイダー設定を認識できません。通話は開始されませんでした。</string>
+    <string name="live_provider_gemini_ready">%1$s の準備ができました。必要に応じて Android のメディア権限を求めます。</string>
+    <string name="live_provider_call_blocked">必要なトークンブローカーまたは設定が接続されていません。通話は開始されませんでした。</string>
+    <string name="live_provider_broker_required">%1$s：必要なトークンブローカーまたは設定が接続されていません。通話は開始されませんでした。</string>
+    <string name="live_provider_region_required">通話を開始する前に Qwen のリージョンを入力してください。</string>
+    <string name="live_provider_workspace_required">通話を開始する前に Qwen ワークスペース ID を入力してください。</string>
 </resources>

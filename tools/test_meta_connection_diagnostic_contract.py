@@ -59,13 +59,15 @@ class MetaConnectionDiagnosticContractTests(unittest.TestCase):
         self.assertIn("lastConnectionDiagnosticTrace()", interface)
         self.assertIn("Meta DAT diagnostic steps: ", activity)
         self.assertIn("lastConnectionDiagnosticTrace()", activity)
-        self.assertIn("diagnosticTrace.reset()", controller)
+        self.assertIn("val diagnosticRun = DiagnosticRunState()", controller)
+        self.assertIn("lastDiagnosticRunState = diagnosticRun", controller)
+        self.assertIn("diagnosticRun.record(CameraDiagnosticStage.SDK_INITIALIZATION)", controller)
         ordered = [
             "CameraDiagnosticStage.APP_REGISTRATION",
             "CameraDiagnosticStage.DEVICE_MONITORING",
             "CameraDiagnosticStage.DEVICE_CONNECTION",
             "CameraDiagnosticStage.CAMERA_PERMISSION_CHECK",
-            "verifyCameraFirstFrame(quality)",
+            "verifyCameraFirstFrame(quality, diagnosticRun)",
         ]
         positions = [controller.index(item, controller.index("fun runConnectionDiagnostic")) for item in ordered]
         self.assertEqual(sorted(positions), positions, "The one-button diagnostic must execute checks in order.")

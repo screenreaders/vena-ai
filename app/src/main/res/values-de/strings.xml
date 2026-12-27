@@ -95,6 +95,7 @@
     <string name="camera_enable">Kamera einschalten</string>
     <string name="camera_disable">Kamera ausschalten</string>
     <string name="camera_error">Die ausgewählte Kamera ist nicht verfügbar.</string>
+    <string name="camera_switched_to_phone">Die Meta-Kamera ist nicht verfügbar. Zur Handykamera gewechselt.</string>
     <string name="lens_back">Rückkamera</string>
     <string name="lens_front">Frontkamera</string>
     <string name="permission_mic">Erlaube den Mikrofonzugriff in den Android-Einstellungen, um mit Gemini zu sprechen.</string>
@@ -230,4 +231,14 @@
     <string name="local_tts_speed_value">Sprechtempo: %1$d%%</string>
     <string name="local_tts_volume">Lautstärke der lokalen Stimme</string>
     <string name="local_tts_volume_value">Sprachlautstärke: %1$d%%</string>
+    <string name="settings_live_provider">Live-Anbieter</string>
+    <string name="settings_qwen_config_info">Die folgenden Felder werden nur verwendet, wenn Qwen ausgewählt ist. Ein vertrauenswürdiger Token-Broker ist weiterhin erforderlich; Anrufe bleiben ohne ihn blockiert.</string>
+    <string name="settings_qwen_region">Qwen-Region</string>
+    <string name="settings_qwen_workspace">Qwen-Workspace-ID</string>
+    <string name="live_provider_unrecognized">Die Anbieterkonfiguration wird nicht erkannt. Der Anruf wurde nicht gestartet.</string>
+    <string name="live_provider_gemini_ready">%1$s ist bereit. Android-Medienberechtigungen werden bei Bedarf angefordert.</string>
+    <string name="live_provider_call_blocked">Der erforderliche Token-Broker bzw. die Konfiguration ist nicht verbunden. Der Anruf wurde nicht gestartet.</string>
+    <string name="live_provider_broker_required">%1$s: Der erforderliche Token-Broker bzw. die Konfiguration ist nicht verbunden. Der Anruf wurde nicht gestartet.</string>
+    <string name="live_provider_region_required">Geben Sie vor dem Anrufstart eine Qwen-Region ein.</string>
+    <string name="live_provider_workspace_required">Geben Sie vor dem Anrufstart eine Qwen-Workspace-ID ein.</string>
 </resources>

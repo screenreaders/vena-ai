@@ -56,7 +56,7 @@ final class GeminiLive {
                 new java.util.concurrent.atomic.AtomicReference<>(DiagnosticResult.FAILED);
         java.util.concurrent.atomic.AtomicInteger attemptHttpCode = new java.util.concurrent.atomic.AtomicInteger();
         java.util.concurrent.atomic.AtomicReference<WebSocket> socketRef = new java.util.concurrent.atomic.AtomicReference<>();
-        Request request = new Request.Builder().url(endpoint.newBuilder().setQueryParameter("key", key).build()).build();
+        Request request = new Request.Builder().url(endpoint).header("x-goog-api-key", key).build();
         WebSocket socket = client.newWebSocket(request, new WebSocketListener() {
             @Override public void onOpen(WebSocket webSocket, Response response) {
                 try {
@@ -237,7 +237,10 @@ final class GeminiLive {
     }
 
     void start(List<String> keys) {
-        if (!PortableArchiveNative.isSupportedLiveVideoModel(modelId)) {
+        if (!PortableArchiveNative.isSupportedLiveVideoModel(modelId)
+                || LiveProviderCatalogNative.get(LiveProviderCatalogNative.providerForModel(modelId)) == null
+                || LiveProviderCatalogNative.providerForModel(modelId)
+                    != LiveProviderCatalogNative.providerForModel(GeminiAPIKeyValidator.REQUIRED_MODEL_ID)) {
             end(R.string.call_api_error);
             return;
         }
@@ -261,7 +264,8 @@ final class GeminiLive {
     private void open(String handle) {
         apiKey = apiKeys.get(activeAPIKeyIndex);
         Request request = new Request.Builder()
-                .url(endpoint.newBuilder().setQueryParameter("key", apiKey).build())
+                .url(endpoint)
+                .header("x-goog-api-key", apiKey)
                 .build();
         synchronized (mediaLock) {
             socket = client.newWebSocket(request, new Connection(handle));
@@ -410,9 +414,17 @@ final class GeminiLive {
     }
 
     void video(int token, byte[] jpeg) {
+        video(token, jpeg, SystemClock.elapsedRealtimeNanos());
+    }
+
+    void video(int token, byte[] jpeg, long receivedUptimeNanos) {
         synchronized (mediaLock) {
             long nowUptimeNanos = SystemClock.elapsedRealtimeNanos();
-            if (ready && jpeg.length > 0 && token == cameraToken
+            if (ready && jpeg != null && jpeg.length > 0 && token == cameraToken
+                    && CameraSourcePolicy.frameIsFresh(
+                            receivedUptimeNanos,
+                            nowUptimeNanos,
+                            CameraSourcePolicy.maximumFrameAgeNanoseconds())
                     && PortableLiveFrameRateNative.canPublish(lastVideoFrameUptimeNanos, nowUptimeNanos)
                     && socket.queueSize() < 32 * 1024) {
                 boolean queued = sendMedia("video", "image/jpeg", jpeg, jpeg.length);

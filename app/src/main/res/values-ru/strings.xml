@@ -95,6 +95,7 @@
     <string name="camera_enable">Включить камеру</string>
     <string name="camera_disable">Выключить камеру</string>
     <string name="camera_error">Выбранная камера недоступна.</string>
+    <string name="camera_switched_to_phone">Камера Meta недоступна. Выполнено переключение на камеру телефона.</string>
     <string name="lens_back">Задняя камера</string>
     <string name="lens_front">Передняя камера</string>
     <string name="permission_mic">Разрешите доступ к микрофону в настройках Android, чтобы говорить с Gemini.</string>
@@ -232,4 +233,14 @@
     <string name="local_tts_speed_value">Скорость речи: %1$d%%</string>
     <string name="local_tts_volume">Громкость локального голоса</string>
     <string name="local_tts_volume_value">Громкость речи: %1$d%%</string>
+    <string name="settings_live_provider">Поставщик прямого эфира</string>
+    <string name="settings_qwen_config_info">Следующие поля используются только при выборе Qwen. Также требуется доверенный брокер токенов; без него вызовы будут заблокированы.</string>
+    <string name="settings_qwen_region">Регион Qwen</string>
+    <string name="settings_qwen_workspace">Идентификатор рабочего пространства Qwen</string>
+    <string name="live_provider_unrecognized">Конфигурация поставщика не распознана. Вызов не начат.</string>
+    <string name="live_provider_gemini_ready">%1$s готов. При необходимости Android запросит разрешения на доступ к медиафайлам.</string>
+    <string name="live_provider_call_blocked">Не подключён необходимый брокер токенов или конфигурация. Вызов не начат.</string>
+    <string name="live_provider_broker_required">%1$s: не подключён необходимый брокер токенов или конфигурация. Вызов не начат.</string>
+    <string name="live_provider_region_required">Укажите регион Qwen перед началом вызова.</string>
+    <string name="live_provider_workspace_required">Укажите идентификатор рабочего пространства Qwen перед началом вызова.</string>
 </resources>

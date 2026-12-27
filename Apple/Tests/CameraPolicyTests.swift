@@ -1,3 +1,4 @@
+import Foundation
 import XCTest
 #if canImport(ProactiviewMeta)
 @testable import ProactiviewMeta
@@ -53,6 +54,98 @@ final class CameraPolicyTests: XCTestCase {
         XCTAssertEqual(CameraFrameQuality.low.closestOutputAreaIndex([230_400, 460_800]), 0)
         XCTAssertNil(CameraFrameQuality.high.closestOutputAreaIndex([]))
         XCTAssertNil(CameraFrameQuality.high.closestOutputAreaIndex([0, -1]))
+    }
+
+    func testSharedCameraRetryPolicyAndFreshnessContract() {
+        XCTAssertEqual(CameraSourcePolicy.retryDelayMilliseconds(failures: 0), 0)
+        XCTAssertEqual(CameraSourcePolicy.retryDelayMilliseconds(failures: 1), 1_000)
+        XCTAssertEqual(CameraSourcePolicy.retryDelayMilliseconds(failures: 2), 2_000)
+        XCTAssertEqual(CameraSourcePolicy.retryDelayMilliseconds(failures: 3), 4_000)
+        XCTAssertEqual(CameraSourcePolicy.retryDelayMilliseconds(failures: 4), 8_000)
+        XCTAssertEqual(CameraSourcePolicy.retryDelayMilliseconds(failures: 5), 15_000)
+        XCTAssertEqual(CameraSourcePolicy.retryDelayMilliseconds(failures: 6), 30_000)
+        XCTAssertEqual(CameraSourcePolicy.retryDelayMilliseconds(failures: .max), 30_000)
+
+        XCTAssertTrue(CameraSourcePolicy.frameIsFresh(receivedUptimeNanoseconds: 7_000_000_000, nowUptimeNanoseconds: 10_000_000_000))
+        XCTAssertFalse(CameraSourcePolicy.frameIsFresh(receivedUptimeNanoseconds: 6_999_999_999, nowUptimeNanoseconds: 10_000_000_000))
+        XCTAssertFalse(CameraSourcePolicy.frameIsFresh(receivedUptimeNanoseconds: 10_000_000_001, nowUptimeNanoseconds: 10_000_000_000))
+        XCTAssertFalse(CameraSourcePolicy.frameIsFresh(receivedUptimeNanoseconds: -1, nowUptimeNanoseconds: 10_000_000_000))
+    }
+
+    func testSharedCameraFixturesDriveTheSameNativeCPolicy() throws {
+        let bundle = Bundle(for: CameraPolicyTests.self)
+        let sourceURL = try XCTUnwrap(bundle.url(forResource: "camera_source_policy_cases", withExtension: "csv"))
+        let sourceLines = try String(contentsOf: sourceURL, encoding: .utf8)
+            .split(whereSeparator: \.isNewline)
+            .dropFirst()
+        var sourceCount = 0
+        for line in sourceLines {
+            let fields = line.split(separator: ",", omittingEmptySubsequences: false)
+            XCTAssertEqual(fields.count, 8, "malformed source fixture row: \(line)")
+            guard fields.count == 8 else { continue }
+            guard let expected = Int64(String(fields[7])) else {
+                XCTFail("invalid expected result in \(line)")
+                continue
+            }
+            if fields[1] == "source" {
+                guard let automatic = Int32(String(fields[2])),
+                      let known = Int32(String(fields[3])),
+                      let metaAvailable = Int32(String(fields[4])),
+                      let streamUnavailable = Int32(String(fields[5])) else {
+                    XCTFail("invalid source inputs in \(line)")
+                    continue
+                }
+                XCTAssertEqual(
+                    Int64(CameraSourcePolicy.preferredSourceCode(automatic, known, metaAvailable, streamUnavailable)),
+                    expected,
+                    String(fields[0])
+                )
+            } else if fields[1] == "retry" {
+                guard let failures = UInt32(String(fields[6])) else {
+                    XCTFail("invalid retry count in \(line)")
+                    continue
+                }
+                XCTAssertEqual(
+                    Int64(CameraSourcePolicy.retryDelayMilliseconds(failures: failures)),
+                    expected,
+                    String(fields[0])
+                )
+            } else {
+                XCTFail("unknown source fixture kind in \(line)")
+                continue
+            }
+            sourceCount += 1
+        }
+        XCTAssertEqual(sourceCount, 19)
+
+        let freshnessURL = try XCTUnwrap(bundle.url(forResource: "camera_frame_freshness_cases", withExtension: "csv"))
+        let freshnessLines = try String(contentsOf: freshnessURL, encoding: .utf8)
+            .split(whereSeparator: \.isNewline)
+            .dropFirst()
+        var freshnessCount = 0
+        for line in freshnessLines {
+            let fields = line.split(separator: ",", omittingEmptySubsequences: false)
+            XCTAssertEqual(fields.count, 5, "malformed freshness fixture row: \(line)")
+            guard fields.count == 5,
+                  let received = Int64(String(fields[1])),
+                  let now = Int64(String(fields[2])),
+                  let maximumAge = Int64(String(fields[3])) else {
+                XCTFail("invalid freshness inputs in \(line)")
+                continue
+            }
+            let expected = String(fields[4]) == "1"
+            XCTAssertEqual(
+                CameraSourcePolicy.frameIsFresh(
+                    receivedUptimeNanoseconds: received,
+                    nowUptimeNanoseconds: now,
+                    maximumAgeNanoseconds: maximumAge
+                ),
+                expected,
+                String(fields[0])
+            )
+            freshnessCount += 1
+        }
+        XCTAssertEqual(freshnessCount, 12)
     }
 
     func testProfileWybieraOdpowiedniPresetPrzechwytywaniaTelefonu() {

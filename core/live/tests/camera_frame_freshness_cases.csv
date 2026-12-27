@@ -1,0 +1,13 @@
+case_id,frame_uptime_ns,now_uptime_ns,max_age_ns,expected
+fresh_at_same_time,0,0,3000000000,1
+fresh_at_limit,1000000000,4000000000,3000000000,1
+stale_one_nanosecond_over,1000000000,4000000001,3000000000,0
+future_timestamp,4000000001,4000000000,3000000000,0
+negative_frame_time,-1,0,3000000000,0
+negative_now_time,0,-1,3000000000,0
+negative_max_age,0,0,-1,0
+zero_limit_same_time,10,10,0,1
+zero_limit_older_frame,10,11,0,0
+large_age_exact_limit,0,9223372036854775807,9223372036854775807,1
+large_age_over_limit,0,9223372036854775807,9223372036854775806,0
+large_both_equal,9223372036854775807,9223372036854775807,0,1

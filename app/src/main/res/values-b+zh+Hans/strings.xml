@@ -95,6 +95,7 @@
     <string name="camera_enable">开启摄像头</string>
     <string name="camera_disable">关闭摄像头</string>
     <string name="camera_error">所选摄像头不可用。</string>
+    <string name="camera_switched_to_phone">Meta 摄像头不可用，已切换到手机摄像头。</string>
     <string name="lens_back">后置摄像头</string>
     <string name="lens_front">前置摄像头</string>
     <string name="permission_mic">请在 Android 设置中允许访问麦克风，以便与 Gemini 交谈。</string>
@@ -230,4 +231,14 @@
     <string name="local_tts_speed_value">语速：%1$d%%</string>
     <string name="local_tts_volume">本地语音音量</string>
     <string name="local_tts_volume_value">语音音量：%1$d%%</string>
+    <string name="settings_live_provider">实时服务提供方</string>
+    <string name="settings_qwen_config_info">以下字段仅在选择 Qwen 时使用。仍需可信的令牌代理；未配置时通话会被阻止。</string>
+    <string name="settings_qwen_region">Qwen 区域</string>
+    <string name="settings_qwen_workspace">Qwen 工作区 ID</string>
+    <string name="live_provider_unrecognized">无法识别服务提供方配置。通话未启动。</string>
+    <string name="live_provider_gemini_ready">%1$s 已就绪。需要时会请求 Android 媒体权限。</string>
+    <string name="live_provider_call_blocked">尚未连接所需的令牌代理或配置。通话未启动。</string>
+    <string name="live_provider_broker_required">%1$s：尚未连接所需的令牌代理或配置。通话未启动。</string>
+    <string name="live_provider_region_required">开始通话前请输入 Qwen 区域。</string>
+    <string name="live_provider_workspace_required">开始通话前请输入 Qwen 工作区 ID。</string>
 </resources>

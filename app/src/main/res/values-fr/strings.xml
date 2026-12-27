@@ -95,6 +95,7 @@
     <string name="camera_enable">Activer la caméra</string>
     <string name="camera_disable">Désactiver la caméra</string>
     <string name="camera_error">La caméra sélectionnée n’est pas disponible.</string>
+    <string name="camera_switched_to_phone">La caméra Meta est indisponible. Passage à la caméra du téléphone.</string>
     <string name="lens_back">Caméra arrière</string>
     <string name="lens_front">Caméra avant</string>
     <string name="permission_mic">Autorisez l’accès au microphone dans les paramètres Android pour parler à Gemini.</string>
@@ -230,4 +231,14 @@
     <string name="local_tts_speed_value">Vitesse de parole : %1$d%%</string>
     <string name="local_tts_volume">Volume de la voix locale</string>
     <string name="local_tts_volume_value">Volume de parole : %1$d%%</string>
+    <string name="settings_live_provider">Fournisseur en direct</string>
+    <string name="settings_qwen_config_info">Les champs suivants ne sont utilisés que si Qwen est sélectionné. Un courtier de jetons de confiance reste nécessaire ; les appels sont bloqués sans lui.</string>
+    <string name="settings_qwen_region">Région Qwen</string>
+    <string name="settings_qwen_workspace">Identifiant de l’espace de travail Qwen</string>
+    <string name="live_provider_unrecognized">La configuration du fournisseur n’est pas reconnue. L’appel n’a pas été lancé.</string>
+    <string name="live_provider_gemini_ready">%1$s est prêt. Les autorisations multimédias Android seront demandées si nécessaire.</string>
+    <string name="live_provider_call_blocked">Le courtier de jetons ou la configuration requis n’est pas connecté. L’appel n’a pas été lancé.</string>
+    <string name="live_provider_broker_required">%1$s : le courtier de jetons ou la configuration requis n’est pas connecté. L’appel n’a pas été lancé.</string>
+    <string name="live_provider_region_required">Saisissez une région Qwen avant de lancer un appel.</string>
+    <string name="live_provider_workspace_required">Saisissez un identifiant d’espace de travail Qwen avant de lancer un appel.</string>
 </resources>

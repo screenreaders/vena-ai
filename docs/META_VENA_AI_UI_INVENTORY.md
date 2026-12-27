@@ -23,7 +23,7 @@ Ekrany i wejścia:
 - Sekcja Meta: rejestracja i jej status, status wykrycia/połączenia, test strumienia kamery zwracający wynik, osobne żądanie zgody na kamerę, wyrejestrowanie i automatyczny wybór źródła obrazu. Test odbiera jedną klatkę i nie wysyła jej do Gemini.
 - Historia/Ulubione: otwarcie transkryptu, wznowienie rozmowy, udostępnienie, zmiana nazwy, dodanie/usunięcie ulubionego, usunięcie i wybór wielu pozycji.
 - Rozmowa: stan połączenia, mikrofon, kamera, lampa, zdjęcie, udostępnianie ekranu, panel transkrypcji, menu dodatkowych akcji, wpisanie i wysłanie wiadomości, komendy głosowe, lokalny TTS oraz gest wstrzymania/wejścia kamery i mikrofonu.
-- Autorzy są obecnie tekstem w stopce Ustawień: Paulina Gajoch z adresem e-mail oraz Tadeusz Rogowski/Ray-Ban Meta z `screenreaders@gmail.com`. Brakuje Kazimierza Parzycha i oddzielnego wejścia/ekranu Autorzy.
+- Ekran Autorzy korzysta z zasobu `author_vena_story`; poprawny autor Vena AI to Tadeusz Rogowski. Nie dodawać do „O programie” błędnych nazwisk ani adresu e-mail.
 
 Klucz jest szyfrowany AES/GCM; klucz AES jest w Android Keystore, a szyfrogram i IV w prywatnych preferencjach aplikacji. Implementacja jest w `ApiKeyStore.java`. Klient Gemini Live istnieje w kodzie; samo zapisanie klucza nie dowodzi połączenia.
 
@@ -35,7 +35,7 @@ Klucz jest szyfrowany AES/GCM; klucz AES jest w Android Keystore, a szyfrogram i
 - Sekcja Meta DAT obejmuje rejestrację, stan połączenia i wykrycia, test odbioru jednej klatki, zgodę na kamerę oraz komunikat wyniku per test. Obecny test nie wysyła obrazu do Gemini.
 - Rozmowa obsługuje start/koniec, mikrofon, kamerę, źródło Meta, zdjęcia, ekran (tam, gdzie platforma pozwala), transkrypcję, lokalny TTS i stan połączenia.
 - Klucz jest przechowywany w Keychain (`APIKeyStore.swift`); klient Gemini Live używa WebSocket (`GeminiLiveTransport.swift`). Pole ustawień należy wyświetlać jako pole tajne, nie jako jawny tekst.
-- iOS ma już listę trzech autorów w Ustawieniach: Paulina Gajoch, Tadeusz Rogowski/Ray-Ban Meta i Kazimierz Parzych. Brakuje osobnego wejścia/ekranu Autorzy.
+- iOS: w „O programie” pokazywać autora Vena AI, Tadeusza Rogowskiego, oraz wersję aplikacji. Nie umieszczać tam adresu e-mail.
 
 ## Zmiany lokalnego kandydata — 19.12.2026
 
@@ -61,7 +61,7 @@ Poniższy wykaz dotyczy produkcyjnych ekranów i kontrolek, nie tylko nazw klas.
 10. Rozliczenia i skrót: link do Google AI Studio Billing oraz przypięcie skrótu rozmowy.
 11. Zdjęcia: nazwy przyjazne (domyślnie ON), data w nazwie (domyślnie ON), aktualna lokalizacja, otwarcie katalogu, wybór katalogu systemowym pickerem i powrót do domyślnego.
 12. Kopie: import JSON; eksport JSON; checkbox „dołącz klucz API” (w Androidzie domyślnie zaznaczony — eksport klucza wymaga zachowania tej jawnej opcji i informacji o skutku); obsługa wersji, treści transkryptów i ustawień.
-13. Zapis: jawny przycisk Zapisz; niezapisane zmiany są wykrywane i chronione potwierdzeniem przy wyjściu. Po zapisaniu wraca Home; komunikat o wyniku, wersja i istniejący kontakt autorów pozostają dostępne.
+13. Zapis: jawny przycisk Zapisz; niezapisane zmiany są wykrywane i chronione potwierdzeniem przy wyjściu. Po zapisaniu wraca Home; komunikat o wyniku i wersja pozostają dostępne.
 
 #### Android — pozostałe widoki i akcje
 

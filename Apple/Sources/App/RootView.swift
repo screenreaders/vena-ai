@@ -1162,7 +1162,9 @@ private struct TranscriptView: View {
 
 private struct SettingsView: View {
     @EnvironmentObject private var model: AppModel
+    var appletID: Int32? = nil
     @State private var apiKey = ""
+    @State private var openAIAPIKey = ""
     @State private var storedAPIKeyCount: Int?
     @State private var isSavingAPIKeys = false
     @State private var showsAPIKeyImporter = false
@@ -1181,9 +1183,41 @@ private struct SettingsView: View {
     @State private var isAPIKeyVisible = false
     @FocusState private var isAPIKeyFocused: Bool
 
+    private func isSettingsSectionVisible(appletID sectionID: Int32) -> Bool {
+#if os(iOS)
+        self.appletID == sectionID
+#else
+        true
+#endif
+    }
+
+    private var appletTitle: String {
+        guard let appletID,
+              let applet = SettingsAppletCatalog.applets.first(where: { $0.id == appletID }) else {
+            return ""
+        }
+        return L(applet.titleKey)
+    }
+
 
     var body: some View {
         Form {
+#if os(iOS)
+            if appletID == nil {
+                Section(L("home.settings")) {
+                    ForEach(SettingsAppletCatalog.applets) { applet in
+                        NavigationLink {
+                            appletDestination(applet.destination)
+                        } label: {
+                            HomeNavigationLabel(title: L(applet.titleKey), systemImage: applet.symbol)
+                        }
+                        .accessibilityIdentifier("settings.applet.\(applet.id)")
+                        .accessibilityHint("Otwiera aplet ustawień: \(L(applet.titleKey)).")
+                    }
+                }
+            }
+#endif
+            if isSettingsSectionVisible(appletID: 2) {
             Section(L("settings.api_section")) {
                 DisclosureGroup("Gemini", isExpanded: $isGeminiSettingsExpanded) {
                     apiKeyField
@@ -1251,7 +1285,34 @@ private struct SettingsView: View {
                 .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("settings.gemini-section")
             }
+            }
 
+#if os(iOS)
+            if isSettingsSectionVisible(appletID: 2) && draft.liveProviderID == VENA_LIVE_PROVIDER_OPENAI {
+                Section("OpenAI — personal test key") {
+                    SecureField("OpenAI API key", text: $openAIAPIKey)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .accessibilityIdentifier("settings.openai-api-key")
+                    Text(model.hasOpenAIAPIKey() ? "OpenAI key stored in Keychain." : "No OpenAI key stored.")
+                        .font(.footnote)
+                    Button("Save OpenAI key to Keychain") {
+                        do {
+                            try model.saveOpenAIAPIKey(openAIAPIKey)
+                            openAIAPIKey = ""
+                        } catch { model.presentedError = error.localizedDescription }
+                    }
+                    .disabled(openAIAPIKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    .accessibilityIdentifier("settings.openai-api-key-save")
+                    Text("Personal testing only. Do not distribute builds containing direct project-key access.")
+                        .font(.footnote)
+                }
+            }
+#endif
+
+#if os(iOS)
+            if isSettingsSectionVisible(appletID: 1)
+                && SettingsAppletCatalog.appletID(forKey: "speech.language") == 1 {
             Section(L("settings.speech_section")) {
                 Button {
                     showsLanguagePicker = true
@@ -1289,15 +1350,41 @@ private struct SettingsView: View {
                 Text(L("settings.local_tts_info")).font(.footnote)
             }
 
+#endif
+            }
+            if isSettingsSectionVisible(appletID: 2)
+                && SettingsAppletCatalog.appletID(forKey: "models.provider") == 2 {
             Section(L("settings.models_section")) {
                 TextField(L("settings.greeting"), text: $draft.greeting)
+                Picker(L("settings.live_provider"), selection: $draft.liveProviderID) {
+                    ForEach(LiveProviderCatalog.providers) { provider in
+                        Text(provider.name).tag(provider.id)
+                    }
+                }
+                .accessibilityIdentifier("settings.live-provider")
+                .onChange(of: draft.liveProviderID) { _, providerID in
+                    guard let provider = LiveProviderCatalog.providers.first(where: { $0.id == providerID }) else { return }
+                    if !provider.fixedModelID.isEmpty {
+                        draft.liveModelName = provider.fixedModelID
+                    } else if !LiveProviderCatalog.supports(providerID: providerID, model: draft.liveModelName) {
+                        draft.liveModelName = model.liveModels.first?.id ?? "gemini-4-live"
+                    }
+                }
                 Picker(L("settings.live_model"), selection: $draft.liveModelName) {
                     ForEach(model.liveModels) { item in
                         Text(item.displayName)
                             .tag(item.id)
                     }
                 }
-                .disabled(model.liveModels.isEmpty)
+                .disabled(model.liveModels.isEmpty || draft.liveProviderID != VENA_LIVE_PROVIDER_GEMINI)
+                if draft.liveProviderID == VENA_LIVE_PROVIDER_QWEN {
+                    TextField(L("settings.qwen_region"), text: $draft.qwenRegion)
+                    TextField(L("settings.qwen_workspace"), text: $draft.qwenWorkspace)
+                    Text(L("settings.provider_unavailable")).font(.footnote)
+                } else if draft.liveProviderID == VENA_LIVE_PROVIDER_OPENAI {
+                    Text("Direct OpenAI WebRTC personal test path; store a separate OpenAI key above.")
+                        .font(.footnote)
+                }
                 Button(L("settings.refresh_live_models")) { Task { await model.refreshLiveModels() } }
                 if model.liveModels.isEmpty && !model.isLoadingLiveModels {
                     Text(L("settings.live_models_empty"))
@@ -1312,9 +1399,14 @@ private struct SettingsView: View {
                     .accessibilityIdentifier("settings.system-instruction-enabled")
             }
 
+            }
+            }
+            if isSettingsSectionVisible(appletID: 3)
+                && SettingsAppletCatalog.appletID(forKey: "shortcuts.shake") == 3 {
             Section(L("settings.shortcuts_section")) {
 #if os(iOS)
                 Toggle(L("settings.shake_enabled"), isOn: $draft.shakeEnabled)
+                    .accessibilityIdentifier("settings.shake-enabled")
                 Picker(L("settings.shake_sensitivity"), selection: $draft.shakeSensitivity) {
                     Text(L("settings.sensitivity_low")).tag(0)
                     Text(L("settings.sensitivity_standard")).tag(1)
@@ -1331,14 +1423,18 @@ private struct SettingsView: View {
                 Toggle("\(L("settings.shortcut_hangup_global")), Control+Shift+H", isOn: $draft.globalHangUpShortcut)
 #endif
             }
+            }
 
             #if os(iOS)
+            if isSettingsSectionVisible(appletID: 4)
+                && SettingsAppletCatalog.appletID(forKey: "integrations.phone.camera.quality") == 4 {
             Section(L("settings.integrations_section")) {
                 Picker(L("settings.phone_camera_quality"), selection: $draft.phoneCameraFrameQuality) {
                     Text(L("settings.camera_quality_low")).tag(CameraFrameQuality.low)
                     Text(L("settings.camera_quality_medium")).tag(CameraFrameQuality.medium)
                     Text(L("settings.camera_quality_high")).tag(CameraFrameQuality.high)
                 }
+                .accessibilityIdentifier("settings.phone-camera-quality")
                 #if canImport(MWDATCore)
                 Picker(L("settings.meta_camera_quality"), selection: $draft.metaCameraFrameQuality) {
                     Text(L("settings.camera_quality_low")).tag(CameraFrameQuality.low)
@@ -1361,11 +1457,13 @@ private struct SettingsView: View {
                 Toggle(L("settings.export_api_key"), isOn: $includeAPIKeyInExport)
                 Text(L(includeAPIKeyInExport ? "settings.export_api_key_warning" : "settings.export_api_key_safe")).font(.footnote)
             }
+            }
             #endif
 
 
 
 #if !os(iOS)
+            if isSettingsSectionVisible(appletID: 4) {
             Section(L("settings.data_section")) {
                 Button(L("settings.import")) {
                     showsImporter = true
@@ -1386,29 +1484,10 @@ private struct SettingsView: View {
                     : "settings.export_api_key_safe"))
                     .font(.footnote)
             }
-#endif
-
-#if os(iOS)
-            Section(L("home.help")) {
-                NavigationLink {
-                    SettingsWhatsNewDestination()
-                } label: {
-                    HomeNavigationLabel(title: L("home.whats_new"), systemImage: "sparkles")
-                }
-                .accessibilityIdentifier("settings.whats-new")
-
-                NavigationLink { HelpView() } label: {
-                    HomeNavigationLabel(title: L("home.help"), systemImage: "questionmark.circle")
-                }
-                .accessibilityIdentifier("settings.help")
-
-                NavigationLink { DiagnosticsView() } label: {
-                    HomeNavigationLabel(title: L("home.diagnostics"), systemImage: "stethoscope")
-                }
-                .accessibilityIdentifier("settings.diagnostics")
             }
 #endif
 
+            if isSettingsSectionVisible(appletID: 8) {
             Section(L("settings.about_section")) {
                 Image("VenaLogo")
                     .resizable()
@@ -1418,16 +1497,18 @@ private struct SettingsView: View {
                     .accessibilityHidden(true)
 
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("Kazimierz Parzych")
+                    Text("Tadeusz Rogowski")
                         .font(.headline)
+                        .accessibilityIdentifier("settings.applet.author")
                     Text(L("settings.apple_version"))
-                    Link("kazek5p@gmail.com", destination: URL(string: "mailto:kazek5p@gmail.com")!)
                 }
                 .padding(.vertical, 4)
             }
+            }
         }
         .id(localizationRevision)
-        .navigationTitle("")
+        .navigationTitle(appletTitle)
+        .accessibilityIdentifier(appletID.map { "settings.applet.destination.\($0)" } ?? "settings.applet.root")
         .background {
 #if os(iOS)
             BackButtonTitleConfigurator(title: L("home.settings"))
@@ -1436,12 +1517,18 @@ private struct SettingsView: View {
         }
         .task {
             draft = model.settings
-            storedAPIKeyCount = try? model.keyStore.readAll().count
-            apiKey = ""
-            await model.refreshLiveModels()
-            await model.loadAssistantVoices(languageCode: draft.languageCode)
+            guard let appletID else { return }
+            if appletID == 2 {
+                storedAPIKeyCount = try? model.keyStore.readAll().count
+                apiKey = ""
+                await model.refreshLiveModels()
+            }
+            if appletID == 1 {
+                await model.loadAssistantVoices(languageCode: draft.languageCode)
+            }
         }
         .onChange(of: draft) { _, newValue in
+            guard appletID != nil else { return }
             settingsSaveTask?.cancel()
             settingsSaveTask = Task {
                 try? await Task.sleep(for: .milliseconds(350))
@@ -1460,8 +1547,10 @@ private struct SettingsView: View {
             Task { await model.loadAssistantVoices(languageCode: newLanguage) }
         }
         .onDisappear {
-            settingsSaveTask?.cancel()
-            Task { await model.saveSettings(draft) }
+            if appletID != nil {
+                settingsSaveTask?.cancel()
+                Task { await model.saveSettings(draft) }
+            }
             isAPIKeyVisible = false
         }
         .fileImporter(isPresented: $showsImporter, allowedContentTypes: [.json]) { result in
@@ -1510,6 +1599,20 @@ private struct SettingsView: View {
         }
         .sheet(isPresented: $showsLanguagePicker) {
             LanguagePickerView(selection: $draft.languageCode)
+        }
+    }
+
+    @ViewBuilder
+    private func appletDestination(_ destination: SettingsAppletDestination) -> some View {
+        switch destination {
+        case .speech: SettingsView(appletID: 1)
+        case .models: SettingsView(appletID: 2)
+        case .shortcuts: SettingsView(appletID: 3)
+        case .integrations: SettingsView(appletID: 4)
+        case .help: HelpView()
+        case .diagnostics: DiagnosticsView()
+        case .changes: SettingsWhatsNewDestination()
+        case .about: SettingsView(appletID: 8)
         }
     }
 
@@ -1772,6 +1875,7 @@ private struct MetaWearablesSettingsSection: View {
     }
 
     private var cameraPermissionStatus: String {
+        if controller.cameraPermissionCheckFailed { return L("diagnostics.permission_check_failed") }
         guard controller.hasCheckedCameraPermission else { return L("meta.permission_not_checked") }
         return controller.hasCameraPermission ? L("meta.permission_granted") : L("meta.permission_denied")
     }

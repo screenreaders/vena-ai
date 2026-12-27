@@ -68,7 +68,7 @@ class IOSDiagnosticsContractTests(unittest.TestCase):
         self.assertIn("if !isConnectionDiagnosticRunning", publish_frame)
         self.assertIn("clearRecoveredCameraError()", publish_frame)
         self.assertNotIn("lastError = nil", publish_frame)
-        self.assertIn("frameHandler?(data)", publish_frame)
+        self.assertIn("frameHandler?(data, receivedUptimeNanoseconds)", publish_frame)
 
     def test_injected_device_diagnostic_probes_have_executable_refresh_coverage(self):
         tests = (ROOT / "Apple/Tests/DeviceDiagnosticsExecutionTests.swift").read_text(encoding="utf-8")

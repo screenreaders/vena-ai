@@ -4,6 +4,7 @@ import Foundation
 import MWDATCamera
 import MWDATCore
 import UIKit
+import VenaLiveCore
 
 @MainActor
 enum MetaWearablesControllerInitializationPolicy {
@@ -135,10 +136,13 @@ final class MetaWearablesController: ObservableObject {
     private var voiceInvocationToken: (any AnyListenerToken)?
     private var voiceInvocationErrorToken: (any AnyListenerToken)?
     private var voiceInvocationDeviceIdentifier: DeviceIdentifier?
-    private var frameHandler: (@MainActor (Data) -> Void)?
+    private var frameHandler: (@MainActor (Data, Int64) -> Void)?
     private var lastFrameTime = Date.distantPast
     private var lastPublishedFrameUptime: TimeInterval?
     private var latestFrame: Data?
+    private var latestFrameReceivedUptimeNanoseconds: Int64?
+    private var retryTask: Task<Void, Never>?
+    private var consecutiveStreamFailures: UInt32 = 0
     private var diagnosticFrameContinuation: AsyncStream<DiagnosticFrameEvent>.Continuation?
     private var cameraPermissionCheckGeneration: UInt64 = 0
     private var sessionCallbackGeneration = MetaCameraSessionGeneration()
@@ -385,8 +389,12 @@ final class MetaWearablesController: ObservableObject {
             lastConnectionDiagnosticStage = .sessionCreate
             try await startCamera(
                 quality: quality,
-                frameHandler: { frame in
-                    guard !frame.isEmpty else { return }
+                frameHandler: { frame, receivedUptimeNanoseconds in
+                    guard !frame.isEmpty,
+                          CameraSourcePolicy.frameIsFresh(
+                              receivedUptimeNanoseconds: receivedUptimeNanoseconds,
+                              nowUptimeNanoseconds: Int64(ProcessInfo.processInfo.systemUptime * 1_000_000_000)
+                          ) else { return }
                     continuation.yield(.frame(frame))
                 },
                 allowDuringDiagnostic: true
@@ -443,7 +451,7 @@ final class MetaWearablesController: ObservableObject {
 
     func startCamera(
         quality: CameraFrameQuality,
-        frameHandler: @escaping @MainActor (Data) -> Void
+        frameHandler: @escaping @MainActor (Data, Int64) -> Void
     ) async throws {
         try await startCamera(
             quality: quality,
@@ -454,7 +462,7 @@ final class MetaWearablesController: ObservableObject {
 
     private func startCamera(
         quality: CameraFrameQuality,
-        frameHandler: @escaping @MainActor (Data) -> Void,
+        frameHandler: @escaping @MainActor (Data, Int64) -> Void,
         allowDuringDiagnostic: Bool
     ) async throws {
         guard allowDuringDiagnostic || !isConnectionDiagnosticRunning else {
@@ -549,7 +557,10 @@ final class MetaWearablesController: ObservableObject {
         latestFrame = nil
         lastFrameTime = .distantPast
         lastPublishedFrameUptime = nil
+        latestFrameReceivedUptimeNanoseconds = nil
+        consecutiveStreamFailures = 0
         frameToken = camera.stream.videoFramePublisher.listen { [weak self] frame in
+            let receivedUptimeNanoseconds = Int64(ProcessInfo.processInfo.systemUptime * 1_000_000_000)
             guard let image = frame.makeUIImage(),
                   let jpeg = image.jpegData(compressionQuality: 0.62) else {
                 Task { @MainActor [weak self] in
@@ -564,7 +575,11 @@ final class MetaWearablesController: ObservableObject {
                 return
             }
             Task { @MainActor [weak self] in
-                self?.publishFrame(jpeg, generation: generation)
+                self?.publishFrame(
+                    jpeg,
+                    receivedUptimeNanoseconds: receivedUptimeNanoseconds,
+                    generation: generation
+                )
             }
         }
         stateToken = camera.stream.statePublisher.listen { [weak self] state in
@@ -629,6 +644,8 @@ final class MetaWearablesController: ObservableObject {
 
     @discardableResult
     func stopCamera() async -> Bool {
+        retryTask?.cancel()
+        retryTask = nil
         sessionCallbackGeneration.invalidate()
         sessionTask?.cancel()
         sessionTask = nil
@@ -636,6 +653,7 @@ final class MetaWearablesController: ObservableObject {
         sessionErrorTask = nil
         frameHandler = nil
         latestFrame = nil
+        latestFrameReceivedUptimeNanoseconds = nil
         lastFrameTime = .distantPast
         lastPublishedFrameUptime = nil
         await frameToken?.cancel()
@@ -669,8 +687,14 @@ final class MetaWearablesController: ObservableObject {
     }
 
     func photoFrame(maximumAge: TimeInterval = 3) -> Data? {
-        let age = Date().timeIntervalSince(lastFrameTime)
-        guard age >= 0, age <= maximumAge else { return nil }
+        guard let receivedUptime = latestFrameReceivedUptimeNanoseconds else { return nil }
+        let nowUptime = Int64(ProcessInfo.processInfo.systemUptime * 1_000_000_000)
+        guard maximumAge.isFinite, maximumAge > 0 else { return nil }
+        let requestedAgeNanoseconds = Int64(min(maximumAge, 3) * 1_000_000_000)
+        let maximumAgeNanoseconds = min(requestedAgeNanoseconds, VENA_CAMERA_FRAME_MAX_AGE_NS)
+        guard vena_camera_frame_is_fresh(receivedUptime, nowUptime, maximumAgeNanoseconds) != 0 else {
+            return nil
+        }
         return latestFrame
     }
 
@@ -878,17 +902,31 @@ final class MetaWearablesController: ObservableObject {
 
     private func publishFrame(_ data: Data, generation: UInt64) {
         let uptime = ProcessInfo.processInfo.systemUptime
+        let receivedUptimeNanoseconds = Int64(uptime * 1_000_000_000)
+        publishFrame(data, receivedUptimeNanoseconds: receivedUptimeNanoseconds, generation: generation)
+    }
+
+    private func publishFrame(_ data: Data, receivedUptimeNanoseconds: Int64, generation: UInt64) {
+        let uptime = ProcessInfo.processInfo.systemUptime
         guard sessionCallbackGeneration.isCurrent(generation),
+              vena_camera_frame_is_fresh(
+                  receivedUptimeNanoseconds,
+                  Int64(uptime * 1_000_000_000),
+                  VENA_CAMERA_FRAME_MAX_AGE_NS
+              ) != 0,
               GeminiLiveFrameRatePolicy.canPublish(lastFrameUptime: lastPublishedFrameUptime, now: uptime) else {
             return
         }
         lastPublishedFrameUptime = uptime
         lastFrameTime = Date()
+        latestFrameReceivedUptimeNanoseconds = receivedUptimeNanoseconds
         latestFrame = data
         if !isConnectionDiagnosticRunning {
+            retryTask?.cancel()
+            retryTask = nil
             clearRecoveredCameraError()
         }
-        frameHandler?(data)
+        frameHandler?(data, receivedUptimeNanoseconds)
     }
 
     private func handleUnexpectedSessionStop(generation: UInt64) async {

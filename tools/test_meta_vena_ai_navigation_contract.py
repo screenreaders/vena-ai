@@ -118,7 +118,10 @@ class MetaVenaAiNavigationContractTests(unittest.TestCase):
             bodies[method] = body
         self.assertIn("R.string.author_vena_story", bodies["showAuthors"])
         self.assertNotIn("authorContact()", bodies["showAuthors"])
-        self.assertNotIn("Kazimierz Parzych", bodies["showAuthors"])
+        polish_info = ET.parse(ROOT / "app/src/main/res/values-pl/information.xml").getroot()
+        story = next(item.text or "" for item in polish_info.findall("string")
+                     if item.attrib.get("name") == "author_vena_story")
+        self.assertIn("Tadeusza Rogowskiego", story)
         diagnostics = bodies["showDiagnostics"]
         for token in ("hasPermission(Manifest.permission.CAMERA)",
                       "hasPermission(Manifest.permission.RECORD_AUDIO)",
@@ -348,11 +351,11 @@ class MetaVenaAiNavigationContractTests(unittest.TestCase):
         controller = (ROOT / "meta-wearables/src/main/java/pl/screenreaders/metawearables/MetaWearablesController.kt").read_text(encoding="utf-8")
         self.assertIn("checkCameraPermissionStatus", integration)
         self.assertIn("Wearables.checkPermissionStatus(Permission.CAMERA)", controller)
-        self.assertIn("if (screen == Screen.DIAGNOSTICS) {", android)
         self.assertIn("invalidateCompletedGeminiDiagnostic();", android)
         self.assertIn("refreshMetaCameraPermissionStatus();", android)
         resume = android.split("protected void onPostResume()", 1)[1].split("private void checkForUpdate()", 1)[0]
-        self.assertIn("if (screen == Screen.DIAGNOSTICS)", resume)
+        self.assertIn("screen == Screen.DIAGNOSTICS", resume)
+        self.assertIn("screen == Screen.SETTINGS", resume)
         self.assertIn("refreshMetaCameraPermissionStatus()", resume)
         copy = android.split("private void copyDiagnosticsReport()", 1)[1].split("private void copyDiagnosticsReportToClipboard", 1)[0]
         self.assertIn("integration.checkCameraPermissionStatus", copy)
@@ -368,12 +371,30 @@ class MetaVenaAiNavigationContractTests(unittest.TestCase):
             "refreshMetaUnregistrationButton()", 1)[0]
         self.assertIn("++metaCameraPermissionCheckGeneration", clear,
                       "A registration transition that clears consent must invalidate older DAT callbacks.")
+        self.assertIn("metaCameraPermissionStatus = null", clear,
+                      "Unregistration cannot be treated as a fresh camera-permission denial.")
+        self.assertNotIn("metaCameraPermissionStatus = false", clear,
+                         "Permission state must come from DAT, not registration state.")
+        self.assertIn("refreshMetaCameraPermissionStatus();", clear,
+                      "Invalidating a stale permission result must trigger a new DAT status read.")
 
         report_copy = android.split("private void copyDiagnosticsReport()", 1)[1].split(
             "private void copyDiagnosticsReportToClipboard", 1)[0]
         callback = report_copy.split("integration.checkCameraPermissionStatus", 1)[1]
         self.assertIn("metaCameraPermissionStatus = granted", callback,
                       "A current null DAT response must replace a previously cached status in the report.")
+
+    def test_ios_settings_meta_permission_status_distinguishes_query_failure(self) -> None:
+        source = (ROOT / "Apple/Sources/App/RootView.swift").read_text(encoding="utf-8")
+        settings = source.split("private struct MetaWearablesSettingsSection: View", 1)[1].split(
+            "private struct LanguagePickerView", 1
+        )[0]
+        status = settings.split("private var cameraPermissionStatus: String", 1)[1].split("\n    }\n}", 1)[0]
+        self.assertIn("controller.cameraPermissionCheckFailed", status,
+                      "Settings must not label a failed permission query as merely unchecked.")
+        self.assertIn('L("diagnostics.permission_check_failed")', status)
+        self.assertLess(status.index("controller.cameraPermissionCheckFailed"),
+                        status.index("controller.hasCheckedCameraPermission"))
 
     def test_ios_author_link_is_removed_and_support_pages_are_in_settings(self) -> None:
         ios = (ROOT / "Apple/Sources/App/RootView.swift").read_text(encoding="utf-8")
@@ -384,8 +405,8 @@ class MetaVenaAiNavigationContractTests(unittest.TestCase):
                       'accessibilityIdentifier("home.help")', 'accessibilityIdentifier("home.diagnostics")',
                       'accessibilityIdentifier("home.whats-new")'):
             self.assertNotIn(token, home, "The Vena AI home card must not expose " + token)
-        for token in ("HelpView()", "DiagnosticsView()", 'accessibilityIdentifier("settings.help")',
-                      'accessibilityIdentifier("settings.diagnostics")', 'accessibilityIdentifier("settings.whats-new")'):
+        for token in ("HelpView()", "DiagnosticsView()", 'accessibilityIdentifier("settings.applet.',
+                      'case .changes: SettingsWhatsNewDestination()'):
             self.assertIn(token, settings, "Settings must expose " + token)
 
     def test_ios_meta_variant_has_two_tabs_and_existing_history_gating(self) -> None:
@@ -393,9 +414,8 @@ class MetaVenaAiNavigationContractTests(unittest.TestCase):
         required = (
             "isMetaVariant",
             "TabView",
-            'accessibilityIdentifier("settings.help")',
-            'accessibilityIdentifier("settings.diagnostics")',
-            'accessibilityIdentifier("settings.whats-new")',
+            'accessibilityIdentifier("settings.applet.',
+            'case .changes: SettingsWhatsNewDestination()',
             "HelpView()",
             "DiagnosticsView()",
             'accessibilityIdentifier("tab.settings")',
@@ -420,8 +440,10 @@ class MetaVenaAiNavigationContractTests(unittest.TestCase):
 
         self.assertNotIn("settings.local_tts_catalog", body)
         self.assertIn('DisclosureGroup("Gemini"', body)
-        self.assertIn('Text("Kazimierz Parzych")', body)
-        self.assertIn('L("settings.apple_version")', body)
+        about = body.split('Section(L("settings.about_section"))', 1)[1]
+        self.assertIn('Text("Tadeusz Rogowski")', about)
+        self.assertIn('L("settings.apple_version")', about)
+        self.assertNotIn("Link(", about)
         self.assertEqual(body.rfind("Section("), body.rfind('Section(L("settings.about_section"))'))
 
     def test_ios_settings_does_not_render_the_system_tts_voice_catalog(self) -> None:
@@ -522,7 +544,7 @@ class MetaVenaAiNavigationContractTests(unittest.TestCase):
         activity = (ROOT / "app/src/main/java/pl/proactivelive/app/MainActivity.java").read_text(encoding="utf-8")
         key_store = (ROOT / "app/src/main/java/pl/proactivelive/app/ApiKeyStore.java").read_text(encoding="utf-8")
         root_view = (ROOT / "Apple/Sources/App/RootView.swift").read_text(encoding="utf-8")
-        key_section = activity.split("private void showSettings", 1)[1].split("private void", 1)[0]
+        key_section = activity.split("private void showSettings(boolean continueToCall, int message)", 1)[1].split("private void showLocalTtsCatalog", 1)[0]
 
         self.assertLess(
             key_section.index("R.string.settings_section_models"),

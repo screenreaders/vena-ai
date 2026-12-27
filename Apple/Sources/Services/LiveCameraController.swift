@@ -15,7 +15,7 @@ final class LiveCameraController: NSObject, AVCaptureVideoDataOutputSampleBuffer
     private let context = CIContext(options: [.cacheIntermediates: false])
     private let lock = NSLock()
     private var currentDevice: AVCaptureDevice?
-    private var frameHandler: (@Sendable (Data) -> Void)?
+    private var frameHandler: (@Sendable (Data, Int64) -> Void)?
     private var lastFrameUptime: TimeInterval?
     private var position: CameraPosition = .back
     private var frameQuality = CameraFrameQuality.default
@@ -50,7 +50,7 @@ final class LiveCameraController: NSObject, AVCaptureVideoDataOutputSampleBuffer
     func start(
         position: CameraPosition,
         quality: CameraFrameQuality = .default,
-        frameHandler: @escaping @Sendable (Data) -> Void
+        frameHandler: @escaping @Sendable (Data, Int64) -> Void
     ) async throws {
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
             sessionQueue.async { [weak self] in
@@ -158,6 +158,7 @@ final class LiveCameraController: NSObject, AVCaptureVideoDataOutputSampleBuffer
     ) {
         let now = Date()
         let uptime = ProcessInfo.processInfo.systemUptime
+        let receivedUptimeNanoseconds = Int64(uptime * 1_000_000_000)
         let shouldEncode = lock.withCameraLock {
             guard GeminiLiveFrameRatePolicy.canPublish(lastFrameUptime: lastFrameUptime, now: uptime) else {
                 return false
@@ -193,7 +194,7 @@ final class LiveCameraController: NSObject, AVCaptureVideoDataOutputSampleBuffer
         ) else { return }
         let handler = lock.withCameraLock { isDeliveringFrames ? frameHandler : nil }
         lock.withCameraLock { latestPhotoFrame = (jpeg, now) }
-        handler?(jpeg)
+        handler?(jpeg, receivedUptimeNanoseconds)
     }
 
     func photoFrame(maximumAge: TimeInterval = 3) -> Data? {

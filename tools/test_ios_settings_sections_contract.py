@@ -29,7 +29,7 @@ class IOSSettingsSectionsContract(unittest.TestCase):
             self.assertEqual(integrations.count(control), 1)
 
         mac_data_start = settings.index(
-            '#if !os(iOS)\n            Section(L("settings.data_section"))'
+            '#if !os(iOS)\n            if isSettingsSectionVisible(appletID: 4) {\n            Section(L("settings.data_section"))'
         )
         mac_data_end = settings.index("\n#endif", mac_data_start)
         mac_data = settings[mac_data_start:mac_data_end]
