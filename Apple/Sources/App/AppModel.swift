@@ -185,9 +185,8 @@ final class AppModel: ObservableObject {
         do {
             let resolvedProvider = LiveProviderCatalog.providerID(for: newSettings.liveModelName)
             guard resolvedProvider != LiveProviderCatalog.invalidProviderID,
-                  newSettings.liveProviderID == resolvedProvider,
-                  (resolvedProvider != LiveProviderCatalog.qwenProviderID || (!newSettings.qwenRegion.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !newSettings.qwenWorkspace.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)) else {
-                presentedError = "Provider/model mismatch or required Qwen region/workspace is missing."
+                  newSettings.liveProviderID == resolvedProvider else {
+                presentedError = "Provider/model mismatch."
                 return
             }
             var validatedSettings = newSettings

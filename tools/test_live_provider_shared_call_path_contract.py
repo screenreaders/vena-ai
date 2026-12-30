@@ -15,6 +15,16 @@ def section(text: str, start: str, end: str) -> str:
 
 
 class SharedProviderReadinessCallPathTests(unittest.TestCase):
+    def test_ios_settings_do_not_require_qwen_runtime_fields_to_save(self):
+        model = source("Apple/Sources/App/AppModel.swift")
+        save = section(model, "func saveSettings(", "func startMetaRegistration() async")
+        self.assertIn("newSettings.liveProviderID == resolvedProvider", save)
+        self.assertNotIn("newSettings.qwenRegion", save)
+        self.assertNotIn("newSettings.qwenWorkspace", save)
+        start = section(model, "func startConversation(", "func endConversation() async")
+        self.assertIn("hasRegion:", start)
+        self.assertIn("hasWorkspace:", start)
+
     def test_android_preflights_before_requesting_permissions(self):
         activity = source("app/src/main/java/pl/proactivelive/app/MainActivity.java")
         request = section(
