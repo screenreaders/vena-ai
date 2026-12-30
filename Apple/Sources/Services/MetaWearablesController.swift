@@ -691,7 +691,7 @@ final class MetaWearablesController: ObservableObject {
         let nowUptime = Int64(ProcessInfo.processInfo.systemUptime * 1_000_000_000)
         guard maximumAge.isFinite, maximumAge > 0 else { return nil }
         let requestedAgeNanoseconds = Int64(min(maximumAge, 3) * 1_000_000_000)
-        let maximumAgeNanoseconds = min(requestedAgeNanoseconds, VENA_CAMERA_FRAME_MAX_AGE_NS)
+        let maximumAgeNanoseconds = min(requestedAgeNanoseconds, vena_camera_frame_max_age_ns())
         guard vena_camera_frame_is_fresh(receivedUptime, nowUptime, maximumAgeNanoseconds) != 0 else {
             return nil
         }
@@ -912,7 +912,7 @@ final class MetaWearablesController: ObservableObject {
               vena_camera_frame_is_fresh(
                   receivedUptimeNanoseconds,
                   Int64(uptime * 1_000_000_000),
-                  VENA_CAMERA_FRAME_MAX_AGE_NS
+                  vena_camera_frame_max_age_ns()
               ) != 0,
               GeminiLiveFrameRatePolicy.canPublish(lastFrameUptime: lastPublishedFrameUptime, now: uptime) else {
             return

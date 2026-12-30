@@ -56,7 +56,7 @@ enum CameraSourcePolicy {
         frameIsFresh(
             receivedUptimeNanoseconds: receivedUptimeNanoseconds,
             nowUptimeNanoseconds: nowUptimeNanoseconds,
-            maximumAgeNanoseconds: VENA_CAMERA_FRAME_MAX_AGE_NS
+            maximumAgeNanoseconds: vena_camera_frame_max_age_ns()
         )
     }
 

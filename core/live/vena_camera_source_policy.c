@@ -24,6 +24,10 @@ uint32_t vena_camera_retry_delay_ms(uint32_t consecutive_failures) {
     return delays_ms[index];
 }
 
+int64_t vena_camera_frame_max_age_ns(void) {
+    return VENA_CAMERA_FRAME_MAX_AGE_NS;
+}
+
 int32_t vena_camera_frame_is_fresh(
     int64_t frame_received_uptime_ns,
     int64_t now_uptime_ns,

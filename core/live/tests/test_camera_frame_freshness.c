@@ -22,6 +22,11 @@ int main(int argc, char **argv) {
     char line[256];
     size_t cases = 0;
 
+    if (vena_camera_frame_max_age_ns() != VENA_CAMERA_FRAME_MAX_AGE_NS) {
+        fprintf(stderr, "camera frame maximum age accessor disagrees with the canonical limit\n");
+        return 1;
+    }
+
     if (argc != 2) {
         fprintf(stderr, "usage: %s CASES.csv\n", argv[0]);
         return 2;
