@@ -642,10 +642,10 @@ class AccessibilitySelectorContractTests(unittest.TestCase):
             run_all_test.index("run.tap()"),
             run_all_test.index("scrollToHittable(microphoneStatusAfterRun, attempts: 16)"),
         )
-        self.assertIn('XCTAssertNotEqual(\n            microphoneStatusAfterRun.label,\n            "Nie testowano"', run_all_test)
-        self.assertIn('XCTAssertNotEqual(\n            microphoneStatusAfterRun.label,\n            "Test trwa"', run_all_test)
-        self.assertIn("let microphoneFinished = XCTNSPredicateExpectation(predicate: finished, object: microphoneStatusAfterRun)", run_all_test)
-        self.assertIn("XCTWaiter.wait(for: [microphoneFinished], timeout: 5)", run_all_test)
+        self.assertIn("let microphoneStatusLabel = microphoneStatusAfterRun.label", run_all_test)
+        self.assertIn('XCTAssertNotEqual(\n            microphoneStatusLabel,\n            "Nie testowano"', run_all_test)
+        self.assertIn('XCTAssertNotEqual(\n            microphoneStatusLabel,\n            "Test trwa"', run_all_test)
+        self.assertNotIn("microphoneFinished", run_all_test)
         self.assertIn("AX controls (type/id only):", main_screen_test)
         self.assertIn("$0.elementType.rawValue)/\\($0.identifier)", main_screen_test)
         self.assertNotIn("let microphoneExpectation", run_all_test)

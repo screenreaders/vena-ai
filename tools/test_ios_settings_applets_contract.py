@@ -50,7 +50,7 @@ class IOSSettingsAppletsContractTests(unittest.TestCase):
                                        ("integrations", 4), ("about", 8)):
             self.assertIn(f"case .{destination}: SettingsView(appletID: {applet_id})", settings)
         self.assertIn("isSettingsSectionVisible(appletID:", settings)
-        self.assertIn('accessibilityIdentifier("settings.applet.author")', settings)
+        self.assertIn('accessibilityIdentifier("settings.about.author")', settings)
         self.assertNotIn("SettingsAppletSectionView(title:", settings)
 
     def test_about_shows_the_correct_author_and_version_without_contact_link(self):

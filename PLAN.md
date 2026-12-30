@@ -1,4 +1,12 @@
-## Bieżące ustalenie widoczności ustawień Gemini/OpenAI — 30.12.2026
+## Bieżący status dostawy i kierunek Personalizacji Vena AI — 30.12.2026
+
+- Priorytet Waldka: potrzebne są rzeczywiście działające i dostarczone APK oraz IPA, a nie sama koncepcja ani raport testów. Bieżące artefakty dotyczą zmian selektora domyślnego providera/modelu Gemini/OpenAI; Personalizacja jest przyjętym kierunkiem docelowym, ale nie została jeszcze zaimplementowana w tych paczkach.
+- Android: istniejący debug APK ma package `info.screenreaders.vena`, versionCode 48, versionName `0.1.20+build.34`, SHA-256 `2713c6afe9afa9df8efba23cfb74cc132ed66531aeec43f5c021eebaaf23a1a1`; podpis v2 zweryfikowany. Kopię dostarczono do `C:\Users\Admin\Desktop\VENA\VenaAI-0.1.20-build34-model-picker-680142d8.apk` i potwierdzono zgodność SHA. Instalacja nie została wykonana: świeży pomiar tuż przed próbą pokazał `Dozing` oraz `mInputRestricted=true`; nie wykonano odbioru UI.
+- iOS: run `52792020533` dla SHA `680142d8c2f6a3d711d50472d990ad620b6a6875` zakończył się failure: 160/162 testów zaliczonych, 2 niezaliczone. Archive, pakowanie i upload IPA pominięto; artefaktu IPA z tego runu brak.
+- Potwierdzono rozbieżność identyfikatora autora: test oczekiwał `settings.about.author`, a widok udostępniał `settings.applet.author`; identyfikator widoku poprawiono. W teście zbiorczej diagnostyki XCTest waiter wygasł, choć nagranie ekranu pokazuje terminalny status mikrofonu; zastąpiono oczekiwanie bezpośrednim odczytem statusu po zakończeniu całej operacji. Po dostosowaniu kontraktów pełna suite Python: 259/259 PASS, `git diff --check` czysty; poprawki Swift wymagają ponownego runu na Apple CI.
+- Personalizacja: jedna sekcja ustawień, świadoma zgoda na analizę rozmów i obrazów, propozycje zmian po sesji, każda zmiana wyłącznie po zatwierdzeniu użytkownika, edytowalny profil i historia zmian. Prompt Builder ma przekazywać zatwierdzony profil do aktualnie używanego modelu. Retencja materiałów sesji, dostawca i koszt analizy oraz sposób obsługi cofnięcia zgody pozostają do ustalenia przed implementacją.
+
+## Historia ustalenia widoczności ustawień Gemini/OpenAI — 30.12.2026
 
 - Zgłoszenie Waldka: nie widać w Ustawieniach możliwości ustawienia domyślnego Gemini/OpenAI. Kod miał już selektor w aplecie modeli, ale polskie nazwy wejścia były ogólne: Android „Modele i połączenie”, iOS „Modele AI”.
 - Test-first: kontrakty Android/iOS odrzuciły stare etykiety; zmieniono etykietę apletu/sekcji na „Domyślny dostawca AI i model (Gemini/OpenAI)”. Wewnątrz pozostają jawne kontrolki dostawcy i modelu; OpenAI nadal pokazuje stały model z katalogu, nie osobny picker.

@@ -229,22 +229,17 @@ final class AccessibilityAuditTests: XCTestCase {
         )
         scrollToHittable(microphoneStatusAfterRun, attempts: 16)
         XCTAssertTrue(microphoneStatusAfterRun.isHittable, "Microphone status is not visible after the run-all operation.")
-        let microphoneFinished = XCTNSPredicateExpectation(predicate: finished, object: microphoneStatusAfterRun)
-        XCTAssertEqual(
-            XCTWaiter.wait(for: [microphoneFinished], timeout: 5),
-            .completed,
-            "Microphone status did not become terminal after run-all."
-        )
-        print("UI_TEST_DIAGNOSTIC_ACCESSIBILITY aggregate=\(aggregateStatus.label) microphone=\(microphoneStatusAfterRun.label) runEnabled=\(run.isEnabled)")
+        let microphoneStatusLabel = microphoneStatusAfterRun.label
+        print("UI_TEST_DIAGNOSTIC_ACCESSIBILITY aggregate=\(aggregateStatus.label) microphone=\(microphoneStatusLabel) runEnabled=\(run.isEnabled)")
         XCTAssertNotEqual(
-            microphoneStatusAfterRun.label,
+            microphoneStatusLabel,
             "Nie testowano",
-            "Microphone diagnostic remained untested after run-all completed."
+            "Microphone diagnostic remained untested after run-all."
         )
         XCTAssertNotEqual(
-            microphoneStatusAfterRun.label,
+            microphoneStatusLabel,
             "Test trwa",
-            "Microphone diagnostic remained in progress after run-all completed."
+            "Microphone diagnostic remained in progress after run-all."
         )
 
         for identifier in [

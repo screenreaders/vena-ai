@@ -1533,7 +1533,7 @@ private struct SettingsView: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Tadeusz Rogowski")
                         .font(.headline)
-                        .accessibilityIdentifier("settings.applet.author")
+                        .accessibilityIdentifier("settings.about.author")
                     Text(L("settings.apple_version"))
                 }
                 .padding(.vertical, 4)
