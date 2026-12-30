@@ -29,6 +29,9 @@ final class WearablesIntegrationFactory {
         @Override public boolean startRegistration(Activity activity) {
             return controller.startRegistration(activity);
         }
+        @Override public boolean openDATGlassesAppUpdate(Activity activity) {
+            return controller.openDATGlassesAppUpdate(activity);
+        }
         @Override public void startUnregistration(Activity activity, java.util.function.Consumer<Boolean> completion) {
             controller.startUnregistration(activity, success -> {
                 completion.accept(success);
@@ -82,6 +85,9 @@ final class WearablesIntegrationFactory {
         }
         @Override public String lastSessionDiagnosticCode() {
             return controller.lastSessionDiagnosticCode();
+        }
+        @Override public String lastDiagnosticFailureCode() {
+            return controller.lastDiagnosticFailureCode();
         }
         @Override public String lastConnectionDiagnosticStateCode() {
             return controller.lastConnectionDiagnosticStateCode();

@@ -1288,6 +1288,13 @@ final class AppModel: ObservableObject {
         }
     }
 
+    func setAutomaticCameraSource(_ automatic: Bool) async {
+        guard settings.automaticCameraSource != automatic else { return }
+        var updated = settings
+        updated.automaticCameraSource = automatic
+        await updateSettings(updated)
+    }
+
     func switchCamera() async {
         guard isCameraEnabled else { return }
 #if canImport(MWDATCore) && canImport(MWDATCamera)

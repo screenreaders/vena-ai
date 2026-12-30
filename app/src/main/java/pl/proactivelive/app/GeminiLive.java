@@ -56,7 +56,9 @@ final class GeminiLive {
                 new java.util.concurrent.atomic.AtomicReference<>(DiagnosticResult.FAILED);
         java.util.concurrent.atomic.AtomicInteger attemptHttpCode = new java.util.concurrent.atomic.AtomicInteger();
         java.util.concurrent.atomic.AtomicReference<WebSocket> socketRef = new java.util.concurrent.atomic.AtomicReference<>();
-        Request request = new Request.Builder().url(endpoint).header("x-goog-api-key", key).build();
+        Request request = new Request.Builder()
+                .url(endpoint.newBuilder().setQueryParameter("key", key).build())
+                .build();
         WebSocket socket = client.newWebSocket(request, new WebSocketListener() {
             @Override public void onOpen(WebSocket webSocket, Response response) {
                 try {
@@ -80,6 +82,9 @@ final class GeminiLive {
                 } catch (JSONException | RuntimeException ignored) {
                     completed.countDown();
                 }
+            }
+            @Override public void onMessage(WebSocket webSocket, ByteString message) {
+                onMessage(webSocket, message.utf8());
             }
             @Override public void onFailure(WebSocket webSocket, Throwable error, Response response) {
                 if (response != null) {
@@ -264,8 +269,7 @@ final class GeminiLive {
     private void open(String handle) {
         apiKey = apiKeys.get(activeAPIKeyIndex);
         Request request = new Request.Builder()
-                .url(endpoint)
-                .header("x-goog-api-key", apiKey)
+                .url(endpoint.newBuilder().setQueryParameter("key", apiKey).build())
                 .build();
         synchronized (mediaLock) {
             socket = client.newWebSocket(request, new Connection(handle));

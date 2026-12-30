@@ -50,6 +50,28 @@ public final class OpenAiLiveSessionProtocolTest {
     }
 
     @Test
+    public void diagnosticCodesExposeOnlyBoundedTechnicalCategories() {
+        assertEquals("HTTP_401", OpenAiLiveTransport.diagnosticCode(
+                new IllegalStateException("OpenAI Live request failed with HTTP 401")));
+        assertEquals("PROVIDER_INVALID_MODEL", OpenAiLiveTransport.diagnosticCode(
+                new IllegalStateException("OpenAI Live reported an error code: invalid_model")));
+        assertEquals("MODEL_RESPONSE_TIMEOUT", OpenAiLiveTransport.diagnosticCode(
+                new java.io.IOException("MODEL_RESPONSE_TIMEOUT")));
+        assertEquals("TRANSPORT_ERROR", OpenAiLiveTransport.diagnosticCode(
+                new java.io.IOException("secret URL and key should not be surfaced")));
+    }
+
+    @Test
+    public void diagnosticPromptUsesSpokenCommentaryAppend() throws Exception {
+        JSONObject event = OpenAiLiveSessionProtocol.diagnosticPromptEvent();
+
+        assertEquals("session.commentary.append", event.getString("type"));
+        assertFalse(event.getString("event_id").isBlank());
+        assertTrue(event.isNull("delegation_id"));
+        assertEquals("Immediately say exactly: GPT-Live OK.", event.getString("content"));
+    }
+
+    @Test
     public void answerRequiresCreatedStatusAndTransportSdp() throws Exception {
         String response = new JSONObject()
                 .put("transport", new JSONObject().put("type", "webrtc").put("sdp", "v=0\r\nanswer"))

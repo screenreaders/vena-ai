@@ -91,8 +91,11 @@ final class OpenAiLiveTransport implements PeerConnection.Observer, DataChannel.
     private final Object rtcLock = new Object();
     private final OpenAiLiveEventProtocol eventProtocol = new OpenAiLiveEventProtocol();
 
+    enum DiagnosticStage { KEY_LOAD, WEBRTC_SETUP, SDP_OFFER, SESSION_REQUEST, SDP_ANSWER, SESSION_STARTED, CONNECTED }
+
     private volatile Listener listener;
     private volatile boolean ready;
+    private volatile DiagnosticStage diagnosticStage = DiagnosticStage.KEY_LOAD;
     private volatile int microphoneGeneration;
     private volatile int videoGeneration;
     private volatile long lastVideoFrameNs;
@@ -101,6 +104,7 @@ final class OpenAiLiveTransport implements PeerConnection.Observer, DataChannel.
     private volatile JavaAudioDeviceModule audioDeviceModule;
     private volatile EglBase eglBase;
     private volatile PeerConnection peer;
+    private volatile okhttp3.Call sessionRequest;
     private volatile DataChannel dataChannel;
     private volatile AudioSource audioSource;
     private volatile AudioTrack audioTrack;
@@ -134,23 +138,64 @@ final class OpenAiLiveTransport implements PeerConnection.Observer, DataChannel.
 
     private void connect() {
         try {
+            diagnosticStage = DiagnosticStage.KEY_LOAD;
             String key = keys.read();
             if (key == null || key.isEmpty()) throw new IOException("OpenAI API key is required");
+            diagnosticStage = DiagnosticStage.WEBRTC_SETUP;
             initializePeerConnection();
+            diagnosticStage = DiagnosticStage.SDP_OFFER;
             SessionDescription offer = createOfferAndWaitForIce();
             JSONObject session = OpenAiLiveSessionProtocol.makeSession(instruction, greeting, voice, history, lightControl);
+            diagnosticStage = DiagnosticStage.SESSION_REQUEST;
             okhttp3.Request request = OpenAiLiveSessionProtocol.makeRequest(key, session, offer.description);
             key = null;
             String answer;
-            try (Response response = http.newCall(request).execute()) {
+            okhttp3.Call sessionCall = http.newCall(request);
+            sessionRequest = sessionCall;
+            if (closing.get() || closed.get()) sessionCall.cancel();
+            try (Response response = sessionCall.execute()) {
                 String body = response.body() == null ? "" : response.body().string();
                 answer = OpenAiLiveSessionProtocol.answerSdp(response.code(), body);
+            } finally {
+                if (sessionRequest == sessionCall) sessionRequest = null;
             }
+            diagnosticStage = DiagnosticStage.SDP_ANSWER;
             setRemoteDescriptionAndWait(answer);
+            diagnosticStage = DiagnosticStage.SESSION_STARTED;
             if (!awaitSessionStart()) throw new IOException("OpenAI Live did not start the session in time");
         } catch (Throwable error) {
             fail(error);
         }
+    }
+
+    DiagnosticStage diagnosticStage() {
+        return diagnosticStage;
+    }
+
+    static String diagnosticCode(Throwable error) {
+        for (Throwable current = error; current != null; current = current.getCause()) {
+            if (current instanceof java.net.UnknownHostException) return "DNS_ERROR";
+            if (current instanceof javax.net.ssl.SSLException) return "TLS_ERROR";
+            if (current instanceof java.net.SocketTimeoutException) return "NETWORK_TIMEOUT";
+            if (current instanceof SecurityException) return "SECURITY_ERROR";
+            String message = current.getMessage();
+            if (message == null) continue;
+            if (message.contains("OpenAI API key is required")) return "NO_KEY";
+            if (message.contains("WebRTC ICE connection failed")) return "ICE_FAILED";
+            if (message.contains("did not start the session in time")) return "SESSION_START_TIMEOUT";
+            if (message.contains("MODEL_RESPONSE_TIMEOUT")) return "MODEL_RESPONSE_TIMEOUT";
+            if (message.contains("DIAGNOSTIC_REQUEST_FAILED")) return "DIAGNOSTIC_REQUEST_FAILED";
+            java.util.regex.Matcher provider = java.util.regex.Pattern
+                    .compile("OpenAI Live reported an error code: ([A-Za-z0-9_-]{1,64})")
+                    .matcher(message);
+            if (provider.find()) return "PROVIDER_" + provider.group(1).toUpperCase(java.util.Locale.ROOT);
+            java.util.regex.Matcher status = java.util.regex.Pattern
+                    .compile("OpenAI Live request failed with HTTP ([0-9]{3})").matcher(message);
+            if (status.find()) return "HTTP_" + status.group(1);
+            if (message.contains("OpenAI Live reported an error")) return "PROVIDER_ERROR";
+            if (message.contains("Timed out waiting for")) return "WEBRTC_TIMEOUT";
+        }
+        return "TRANSPORT_ERROR";
     }
 
     private void initializePeerConnection() throws IOException {
@@ -279,6 +324,15 @@ final class OpenAiLiveTransport implements PeerConnection.Observer, DataChannel.
         VideoTrack track = videoTrack;
         if (track != null) track.setEnabled(false);
         return token;
+    }
+
+    boolean requestDiagnosticReply() {
+        if (!ready || closing.get()) return false;
+        try {
+            return sendEvent(OpenAiLiveSessionProtocol.diagnosticPromptEvent());
+        } catch (JSONException | RuntimeException error) {
+            return false;
+        }
     }
 
     boolean sendText(String text) {
@@ -444,6 +498,7 @@ final class OpenAiLiveTransport implements PeerConnection.Observer, DataChannel.
                 case SESSION_STARTED -> {
                     if (ready || closed.get()) continue;
                     ready = true;
+                    diagnosticStage = DiagnosticStage.CONNECTED;
                     emit(Listener::onConnected);
                 }
                 case SESSION_CLOSED -> {
@@ -488,6 +543,8 @@ final class OpenAiLiveTransport implements PeerConnection.Observer, DataChannel.
 
     void close() {
         if (!closing.compareAndSet(false, true) || closed.get()) return;
+        okhttp3.Call pendingRequest = sessionRequest;
+        if (pendingRequest != null) pendingRequest.cancel();
         AudioTrack microphone = audioTrack;
         if (microphone != null) microphone.setEnabled(false);
         VideoTrack camera = videoTrack;

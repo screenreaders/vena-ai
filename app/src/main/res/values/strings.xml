@@ -8,6 +8,9 @@
     <string name="shortcut_short">Talk to Gemini</string>
     <string name="settings">Settings</string>
     <string name="settings_section_models">Models and connection</string>
+    <string name="settings_provider_gemini">Gemini</string>
+    <string name="settings_provider_openai">GPT-Live (OpenAI)</string>
+    <string name="settings_provider_alibaba">Alibaba Cloud — Qwen</string>
     <string name="settings_section_speech">Speech</string>
     <string name="settings_section_conversation">Conversation and history</string>
     <string name="settings_section_camera">Camera and glasses</string>
@@ -21,6 +24,7 @@
     <string name="settings_live_provider">Live provider</string>
     <string name="settings_live_model_info">Choose a video-capable model available for every API key.</string>
     <string name="settings_openai_api_key">OpenAI API key</string>
+    <string name="settings_openai_api_key_create">Create OpenAI API key</string>
     <string name="settings_openai_api_key_help">Saved in a separate encrypted Android Keystore entry and used only for GPT-Live 1.2.</string>
     <string name="settings_openai_api_key_missing">No OpenAI key is saved.</string>
     <string name="settings_openai_api_key_saved">OpenAI key saved in Android Keystore.</string>
@@ -28,6 +32,11 @@
     <string name="openai_api_key_missing">Enter an OpenAI API key to start GPT-Live 1.2.</string>
     <string name="openai_api_key_invalid">Enter a non-empty key without spaces or line breaks.</string>
     <string name="openai_live_error">OpenAI Live could not connect. Check the key, network, and GPT-Live access.</string>
+    <string name="settings_qwen_api_key_create">Open Alibaba Cloud API key page</string>
+    <string name="settings_qwen_api_key_temporary">Temporary Alibaba API key</string>
+    <string name="qwen_api_key_hint">Alibaba API key — not stored</string>
+    <string name="qwen_api_key_temporary_info">This key is shown only in this dialog. The app does not save or send it. Qwen calls stay blocked until a trusted token broker is available.</string>
+    <string name="settings_qwen_broker_required">For security, do not paste a long-term Alibaba API key into this mobile app. Qwen calls stay blocked until a trusted token broker is available.</string>
     <string name="settings_qwen_config_info">The following fields are used only when Qwen is selected. A trusted token broker is still required; calls remain blocked without one.</string>
     <string name="settings_qwen_region">Qwen region</string>
     <string name="settings_qwen_workspace">Qwen workspace ID</string>
@@ -37,7 +46,7 @@
     <string name="live_provider_broker_required">%1$s: required token broker/configuration is not connected. The call was not started.</string>
     <string name="live_provider_region_required">Enter a Qwen region before starting a call.</string>
     <string name="live_provider_workspace_required">Enter a Qwen workspace ID before starting a call.</string>
-    <string name="settings_live_model_selected">Selected model: %1$s</string>
+    <string name="settings_live_model_selected">Change live provider or model (selected: %1$s)</string>
     <string name="settings_live_model_loading">Loading models…</string>
     <string name="settings_live_model_empty">No compatible live models are available for all API keys.</string>
     <string name="settings_live_model_error">Could not load compatible live models.</string>
@@ -58,12 +67,18 @@
     <string name="meta_glasses_diagnostic_hint">Checks receipt of one glasses-camera frame and stops the stream. The test does not send images to Gemini.</string>
     <string name="meta_glasses_diagnostic_running">Checking the glasses connection and camera.</string>
     <string name="meta_glasses_diagnostic_unavailable">The test could not start. Check nearby-device access and try again.</string>
+    <string name="meta_glasses_diagnostic_permission_check_failed">Could not read the glasses-camera permission status from Meta AI; it remains unknown. The test stopped before creating a camera session. Check the glasses connection and camera permission in Meta AI, then retry. No image was sent to Gemini.</string>
     <string name="meta_glasses_diagnostic_connection_unknown">Could not read the connection state. Check in Meta AI that the glasses are connected, return, and run the test again.</string>
     <string name="meta_glasses_diagnostic_not_registered">Proactiview is not registered with Meta AI. Register the app, return, and run the test again.</string>
     <string name="meta_glasses_diagnostic_not_connected">No connected glasses were detected. Pair them in Meta AI, return, and run the test again.</string>
     <string name="meta_glasses_diagnostic_permission">Glasses camera permission is missing. Select “Allow glasses camera access”, complete the request in Meta AI, then try again.</string>
     <string name="meta_glasses_diagnostic_success">Connection works: Proactiview received one frame from the glasses camera. It was not sent to Gemini.</string>
     <string name="meta_glasses_diagnostic_stream_failed">Could not start the glasses camera stream. Check the connection and permission in Meta AI.</string>
+    <string name="meta_glasses_diagnostic_update_required">The glasses require a Device Access Toolkit integration update. In Meta AI, open App Connections, update the Proactiview integration, then return and run the test again.</string>
+    <string name="meta_glasses_open_update">Open glasses update in Meta AI</string>
+    <string name="meta_glasses_request_camera_permission">Request Meta camera permission</string>
+    <string name="meta_glasses_update_opened">Meta AI was launched, but Vena cannot confirm that its update screen opened. If you see only the Meta AI home screen, go to Settings -> Updates. Then return to Vena and run the diagnostic again.</string>
+    <string name="meta_glasses_update_open_failed">Could not open the update automatically. In Meta AI, open App Connections, update the Proactiview integration, then return and run the test again.</string>
     <string name="meta_glasses_diagnostic_timeout">The camera stream did not deliver a frame in time. Check the glasses connection and try again.</string>
     <string name="meta_glasses_diagnostic_stop_failed">Could not confirm that the test stream stopped. Do not retry until the camera is no longer active.</string>
     <string name="meta_glasses_diagnostic_busy">The glasses camera is already in use. End the conversation or stop the camera, then try again.</string>
@@ -158,7 +173,6 @@
     <string name="transcript_line">%1$s: %2$s</string>
     <string name="prompt_language">en</string>
     <string name="system_prompt">System prompt</string>
-    <string name="reset_system_prompt">Restore default</string>
     <string name="assistant_instruction">You are a concise, friendly visual assistant for a blind or low-vision person. Speak in the language the user uses. If you have not heard them yet, use English. When camera frames are available, proactively mention meaningful changes that are relevant to what the user is doing or asking about. Briefly describe positions relative to the user or frame when helpful. If details are uncertain, say so and give the user a brief, specific framing instruction on how to move or angle the camera or reposition the object so more is visible. Avoid repeating descriptions of a scene that has not changed.</string>
     <string name="settings_saved">Settings saved.</string>
     <string name="history_recording_disabled" translatable="false">History recording is off.</string>
@@ -246,11 +260,36 @@
 
     <string name="welcome_title_meta">Welcome to Vena AI</string>
     <string name="welcome_description_meta">Vena AI connects you to Gemini 4 Live. With Proactive Video, Gemini can speak when it notices a useful change in the camera view even if you have not asked a question. Enter your Gemini API key to get started.</string>
-    <string name="local_tts_catalog_installed_button">Browse installed system voices</string>
     <string name="local_tts_catalog_installed_title">Installed system TTS engines</string>
     <string name="local_tts_catalog_installed_empty">No installed TTS engine with installed voices was found.</string>
     <string name="local_tts_catalog_languages_title">Languages: %1$s</string>
     <string name="local_tts_catalog_voices_title">Installed voices: %1$s</string>
     <string name="local_tts_catalog_back">Back</string>
     <string name="local_tts_catalog_voice_row">%1$s — %2$s</string>
+    <string name="camera_source_label">Camera source</string>
+    <string name="camera_source_phone">Phone camera</string>
+    <string name="camera_source_meta">Meta glasses camera</string>
+    <string name="camera_source_actual">Current camera: %1$s</string>
+    <string name="camera_source_fallback_phone">Meta glasses are unavailable; using the phone camera.</string>
+    <string name="camera_source_off">Camera is off.</string>
+    <string name="camera_source_checking">Checking the camera connection.</string>
+    <string name="diagnostics_openai_heading">OpenAI GPT-Live</string>
+    <string name="diagnostics_openai_not_run">The GPT-Live connection and response test has not been run.</string>
+    <string name="diagnostics_run_openai_test">Test OpenAI GPT-Live</string>
+    <string name="diagnostics_openai_cost_notice">This test creates a real GPT-Live session and requests one brief response. OpenAI bills 15 seconds of voice duration during initialization by default. No microphone audio or camera video is sent.</string>
+    <string name="diagnostics_openai_running">Starting the GPT-Live session…</string>
+    <string name="diagnostics_openai_waiting_response">Connection established; waiting for a model response…</string>
+    <string name="diagnostics_openai_success">GPT-Live connection and model response confirmed. The test did not use microphone or camera input.</string>
+    <string name="diagnostics_openai_failed">GPT-Live test failed at %1$s (code: %2$s). No key or raw provider message is shown.</string>
+    <string name="diagnostics_openai_no_key">No OpenAI API key is configured in secure storage.</string>
+    <string name="diagnostics_openai_call_active">End the active call before running the GPT-Live test.</string>
+    <string name="diagnostics_openai_cancelled">GPT-Live test cancelled because the diagnostics screen was left.</string>
+    <string name="diagnostics_openai_stage_start">local setup</string>
+    <string name="diagnostics_openai_stage_key">secure key check</string>
+    <string name="diagnostics_openai_stage_webrtc">WebRTC setup</string>
+    <string name="diagnostics_openai_stage_offer">SDP offer and ICE gathering</string>
+    <string name="diagnostics_openai_stage_request">Live session request</string>
+    <string name="diagnostics_openai_stage_answer">applying SDP answer</string>
+    <string name="diagnostics_openai_stage_started">waiting for session.started</string>
+    <string name="diagnostics_openai_stage_connected">model response after session.started</string>
 </resources>

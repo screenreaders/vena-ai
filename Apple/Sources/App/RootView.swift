@@ -890,6 +890,34 @@ private struct CallView: View {
                 : L("call.camera_enable_hint"))
 
             Button {
+                Task { await model.setAutomaticCameraSource(true) }
+            } label: {
+                Label(L("call.camera_source_auto"), systemImage: "eyeglasses")
+                    .frame(maxWidth: .infinity, minHeight: 44)
+            }
+            .disabled(!model.isCameraRequestedEnabled)
+            .accessibilityLabel(L("call.camera_source"))
+            .accessibilityValue(L(model.settings.automaticCameraSource
+                ? "call.camera_source_auto_selected"
+                : (model.isUsingMetaCamera
+                    ? "call.camera_source_meta_active_phone_selected"
+                    : "call.camera_source_phone_selected")))
+
+            Button {
+                Task { await model.setAutomaticCameraSource(false) }
+            } label: {
+                Label(L("call.camera_source_phone"), systemImage: "iphone")
+                    .frame(maxWidth: .infinity, minHeight: 44)
+            }
+            .disabled(!model.isCameraRequestedEnabled)
+            .accessibilityLabel(L("call.camera_source"))
+            .accessibilityValue(L(model.settings.automaticCameraSource
+                ? (model.isUsingMetaCamera
+                    ? "call.camera_source_meta_active_auto_selected"
+                    : "call.camera_source_auto_selected")
+                : "call.camera_source_phone_selected"))
+
+            Button {
                 Task { await model.switchCamera() }
             } label: {
                 Label(L("call.camera_switch"), systemImage: "camera.rotate")
@@ -1349,9 +1377,9 @@ private struct SettingsView: View {
                 .disabled(!draft.localTtsEnabled)
                 Text(L("settings.local_tts_info")).font(.footnote)
             }
+            }
 
 #endif
-            }
             if isSettingsSectionVisible(appletID: 2)
                 && SettingsAppletCatalog.appletID(forKey: "models.provider") == 2 {
             Section(L("settings.models_section")) {

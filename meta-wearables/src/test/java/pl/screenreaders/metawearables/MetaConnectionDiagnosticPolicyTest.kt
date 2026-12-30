@@ -44,9 +44,39 @@ class MetaConnectionDiagnosticPolicyTest {
             ),
         )
         assertEquals(
-            "session_other",
+            "session_unexpected_error",
             MetaConnectionDiagnosticPolicy.sessionErrorCode(
                 com.meta.wearable.dat.core.types.DeviceSessionError.UNEXPECTED_ERROR,
+            ),
+        )
+        assertEquals(
+            "session_capability_denied",
+            MetaConnectionDiagnosticPolicy.sessionErrorCode(
+                com.meta.wearable.dat.core.types.DeviceSessionError.CAPABILITY_DENIED,
+            ),
+        )
+        assertEquals(
+            "session_device_disconnected",
+            MetaConnectionDiagnosticPolicy.sessionErrorCode(
+                com.meta.wearable.dat.core.types.DeviceSessionError.DEVICE_DISCONNECTED,
+            ),
+        )
+        assertEquals(
+            "session_dwa_unavailable",
+            MetaConnectionDiagnosticPolicy.sessionErrorCode(
+                com.meta.wearable.dat.core.types.DeviceSessionError.DWA_UNAVAILABLE,
+            ),
+        )
+        assertEquals(
+            "session_not_registered",
+            MetaConnectionDiagnosticPolicy.sessionErrorCode(
+                com.meta.wearable.dat.core.types.DeviceSessionError.NOT_REGISTERED,
+            ),
+        )
+        assertEquals(
+            "session_device_not_worn",
+            MetaConnectionDiagnosticPolicy.sessionErrorCode(
+                com.meta.wearable.dat.core.types.DeviceSessionError.DEVICE_NOT_WORN,
             ),
         )
     }
@@ -86,7 +116,7 @@ class MetaConnectionDiagnosticPolicyTest {
         kotlinx.coroutines.delay(10L)
         failure.onError(com.meta.wearable.dat.core.types.DeviceSessionError.UNEXPECTED_ERROR)
 
-        assertEquals("session_other", code.await())
+        assertEquals("session_unexpected_error", code.await())
     }
 
     @Test
@@ -165,6 +195,36 @@ class MetaConnectionDiagnosticPolicyTest {
             ),
             CameraDiagnosticStage.entries.map(CameraDiagnosticStage::code),
         )
+    }
+
+    @Test
+    fun exposesTypedPermissionCheckFailuresWithoutUsingSessionErrorField() {
+        val run = DiagnosticRunState()
+        run.record(CameraDiagnosticStage.CAMERA_PERMISSION_CHECK)
+        run.recordPermissionCheckFailure(com.meta.wearable.dat.core.types.PermissionError.CONNECTION_ERROR)
+
+        assertEquals("permission_check_connection_error", run.permissionCheckFailureCode)
+        assertNull(run.sessionErrorCode)
+    }
+
+    @Test
+    fun mapsEveryMetaPermissionErrorToAStablePrivacySafeCode() {
+        val actual = com.meta.wearable.dat.core.types.PermissionError.entries
+            .map(MetaConnectionDiagnosticPolicy::permissionCheckErrorCode)
+
+        assertEquals(
+            listOf(
+                "permission_check_no_device",
+                "permission_check_no_device_with_connection",
+                "permission_check_meta_ai_not_installed",
+                "permission_check_connection_error",
+                "permission_check_request_in_progress",
+                "permission_check_request_timeout",
+                "permission_check_internal_error",
+            ),
+            actual,
+        )
+        assertFalse(actual.any { it.contains("token") || it.contains("exception") })
     }
 
     @Test

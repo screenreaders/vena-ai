@@ -247,8 +247,18 @@ public final class MainActivity extends Activity implements ActiveCall.Listener,
     private TextView diagnosticsMetaCameraConsent;
     private TextView metaCameraPermissionStatusLabel;
     private TextView diagnosticsGeminiResult;
+    private TextView diagnosticsOpenAiResult;
+    private Button diagnosticsOpenAiTest;
+    private OpenAiLiveTransport diagnosticsOpenAiTransport;
+    private Runnable diagnosticsOpenAiTimeout;
+    private int diagnosticsOpenAiGeneration;
+    private String diagnosticsOpenAiStatus = "";
+    private boolean isOpenAiDiagnosticRunning;
     private TextView diagnosticsReportView;
     private Button diagnosticsGeminiTest;
+    private Button diagnosticsMetaUpdateButton;
+    private TextView diagnosticsMetaRecoveryResultView;
+    private String metaDiagnosticRecoveryCode;
     private String diagnosticsGeminiStatus = "";
     private boolean isGeminiDiagnosticRunning;
     private Boolean metaCameraPermissionStatus;
@@ -327,7 +337,9 @@ public final class MainActivity extends Activity implements ActiveCall.Listener,
     private boolean startAfterKey;
     private boolean pendingMetaCameraStart;
     private boolean pendingMetaCameraPermissionRequest;
+    private boolean pendingMetaCameraSourceSelection;
     private boolean pendingMetaVoiceInvocationPermission;
+    private boolean updatingCameraSourceSelector;
     private boolean pendingPhoneCameraStart;
     private boolean refreshScheduled;
     private int screenGeneration;
@@ -335,6 +347,10 @@ public final class MainActivity extends Activity implements ActiveCall.Listener,
 
     private Button microphoneButton;
     private Button cameraButton;
+    private RadioGroup cameraSourceSelector;
+    private RadioButton callPhoneCameraSource;
+    private RadioButton callMetaCameraSource;
+    private TextView cameraSourceStatus;
     private Button callOptions;
     private RadioButton rearLens;
     private RadioButton frontLens;
@@ -551,6 +567,7 @@ public final class MainActivity extends Activity implements ActiveCall.Listener,
         if (!awaitingCallPermissions && !callPermissionsReady) starting = false;
         voicePreview.stop();
         stopMetaRegistrationMonitoring();
+        stopOpenAiDiagnostic();
         super.onStop();
     }
 
@@ -754,6 +771,16 @@ public final class MainActivity extends Activity implements ActiveCall.Listener,
         diagnosticsGeminiTest = geminiTest;
         geminiTest.setOnClickListener(view -> runGeminiConnectionDiagnostic());
         add(content, geminiTest, 8);
+
+        add(content, heading(R.string.diagnostics_openai_heading, 20), 20);
+        diagnosticsOpenAiResult = label(diagnosticsOpenAiResultText(), 15);
+        diagnosticsOpenAiResult.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        add(content, diagnosticsOpenAiResult, 4);
+        diagnosticsOpenAiTest = button(R.string.diagnostics_run_openai_test, ButtonStyle.SECONDARY, null);
+        diagnosticsOpenAiTest.setOnClickListener(view -> runOpenAiConnectionDiagnostic());
+        add(content, diagnosticsOpenAiTest, 4);
+        add(content, label(R.string.diagnostics_openai_cost_notice, 14), 4);
+
         Button copyReport = button(R.string.diagnostics_copy_report, ButtonStyle.SECONDARY,
                 this::copyDiagnosticsReport);
         add(content, copyReport, 12);
@@ -768,6 +795,7 @@ public final class MainActivity extends Activity implements ActiveCall.Listener,
             add(content, label(R.string.diagnostics_meta_unavailable, 16), 4);
             return;
         }
+        metaDiagnosticRecoveryCode = integration.lastSessionDiagnosticCode();
         add(content, label(getString(R.string.diagnostics_meta_registration,
                 getString(registrationStateText(metaRegistrationState))), 16), 4);
         diagnosticsMetaCameraConsent = label(getString(R.string.diagnostics_meta_camera_consent,
@@ -779,15 +807,155 @@ public final class MainActivity extends Activity implements ActiveCall.Listener,
                     hasPermission(Manifest.permission.BLUETOOTH_CONNECT) ? permissionGranted : permissionMissing), 16), 4);
         }
         TextView result = label(metaDiagnosticResult, 15);
+        diagnosticsMetaRecoveryResultView = result;
+        diagnosticsMetaRecoveryResultView.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         add(content, result, 4);
         Button test = button(R.string.meta_glasses_diagnostic, ButtonStyle.SECONDARY, null);
         test.setOnClickListener(view -> runMetaConnectionDiagnostic(test, result));
         add(content, test, 8);
+        diagnosticsMetaUpdateButton = button(R.string.meta_glasses_open_update, ButtonStyle.SECONDARY, null);
+        diagnosticsMetaUpdateButton.setVisibility(View.GONE);
+        diagnosticsMetaUpdateButton.setOnClickListener(view -> handleMetaDiagnosticRecoveryAction());
+        add(content, diagnosticsMetaUpdateButton, 4);
+        if (sessionGlassesAppUpdateRequired(integration)
+                || "app_not_registered".equals(metaDiagnosticRecoveryCode)
+                || "camera_permission_required".equals(metaDiagnosticRecoveryCode)) {
+            metaDiagnosticResult = metaDiagnosticRecoveryNotice(integration);
+            result.setText(metaDiagnosticResult);
+            refreshMetaDiagnosticRecoveryAction(integration);
+            if (diagnosticsReportView != null) diagnosticsReportView.setText(buildDiagnosticsReport());
+        }
     }
 
     private String diagnosticsGeminiResultText() {
         return diagnosticsGeminiStatus.isEmpty()
                 ? getString(R.string.diagnostics_connection_not_run) : diagnosticsGeminiStatus;
+    }
+
+    private void runOpenAiConnectionDiagnostic() {
+        if (isOpenAiDiagnosticRunning) return;
+        if (call != null) {
+            diagnosticsOpenAiStatus = getString(R.string.diagnostics_openai_call_active);
+            updateOpenAiDiagnosticUi();
+            return;
+        }
+        if (!hasOpenAiKey()) {
+            diagnosticsOpenAiStatus = getString(R.string.diagnostics_openai_no_key);
+            updateOpenAiDiagnosticUi();
+            return;
+        }
+        isOpenAiDiagnosticRunning = true;
+        diagnosticsOpenAiStatus = getString(R.string.diagnostics_openai_running);
+        updateOpenAiDiagnosticUi();
+        int generation = ++diagnosticsOpenAiGeneration;
+        String checkPrompt = "This is an automated connection check. Reply with exactly: GPT-Live OK.";
+        try {
+            OpenAiLiveTransport[] holder = new OpenAiLiveTransport[1];
+            OpenAiLiveTransport transport = new OpenAiLiveTransport(this,
+                    "For this automated check, answer only with the exact words GPT-Live OK.",
+                    checkPrompt, "marin", Collections.emptyList(), false,
+                    new OpenAiLiveTransport.Listener() {
+                        @Override public void onConnected() {
+                            beginOpenAiResponseWait(holder[0], generation);
+                        }
+                        @Override public void onTranscript(boolean fromModel, String text) {
+                            if (fromModel && text != null && !text.isBlank()) {
+                                finishOpenAiDiagnostic(holder[0], true, null);
+                            }
+                        }
+                        @Override public void onTurnComplete() { }
+                        @Override public void onToolRequested(OpenAiLiveTransport.ToolCall tool) { }
+                        @Override public void onEnded(int status) { }
+                        @Override public void onFailure(Throwable error) {
+                            finishOpenAiDiagnostic(holder[0], false, error);
+                        }
+                    });
+            holder[0] = transport;
+            diagnosticsOpenAiTransport = transport;
+            transport.start();
+        } catch (RuntimeException error) {
+            isOpenAiDiagnosticRunning = false;
+            diagnosticsOpenAiStatus = getString(R.string.diagnostics_openai_failed,
+                    getString(R.string.diagnostics_openai_stage_start), "TRANSPORT_ERROR");
+            updateOpenAiDiagnosticUi();
+        }
+    }
+
+    private void beginOpenAiResponseWait(OpenAiLiveTransport transport, int generation) {
+        if (transport == null || diagnosticsOpenAiTransport != transport
+                || generation != diagnosticsOpenAiGeneration) return;
+        diagnosticsOpenAiStatus = getString(R.string.diagnostics_openai_waiting_response);
+        updateOpenAiDiagnosticUi();
+        if (!transport.requestDiagnosticReply()) {
+            finishOpenAiDiagnostic(transport, false, new IOException("DIAGNOSTIC_REQUEST_FAILED"));
+            return;
+        }
+        Runnable timeout = () -> {
+            if (diagnosticsOpenAiTransport == transport
+                    && generation == diagnosticsOpenAiGeneration) {
+                finishOpenAiDiagnostic(transport, false, new IOException("MODEL_RESPONSE_TIMEOUT"));
+            }
+        };
+        diagnosticsOpenAiTimeout = timeout;
+        main.postDelayed(timeout, 20_000L);
+    }
+
+    private void finishOpenAiDiagnostic(OpenAiLiveTransport transport, boolean success, Throwable error) {
+        if (transport == null || diagnosticsOpenAiTransport != transport) return;
+        diagnosticsOpenAiTransport = null;
+        isOpenAiDiagnosticRunning = false;
+        diagnosticsOpenAiGeneration++;
+        if (diagnosticsOpenAiTimeout != null) {
+            main.removeCallbacks(diagnosticsOpenAiTimeout);
+            diagnosticsOpenAiTimeout = null;
+        }
+        if (success) {
+            diagnosticsOpenAiStatus = getString(R.string.diagnostics_openai_success);
+        } else {
+            OpenAiLiveTransport.DiagnosticStage stage = transport.diagnosticStage();
+            diagnosticsOpenAiStatus = getString(R.string.diagnostics_openai_failed,
+                    openAiDiagnosticStageText(stage), OpenAiLiveTransport.diagnosticCode(error));
+        }
+        transport.close();
+        updateOpenAiDiagnosticUi();
+    }
+
+    private String diagnosticsOpenAiResultText() {
+        return diagnosticsOpenAiStatus.isEmpty()
+                ? getString(R.string.diagnostics_openai_not_run) : diagnosticsOpenAiStatus;
+    }
+
+    private String openAiDiagnosticStageText(OpenAiLiveTransport.DiagnosticStage stage) {
+        return switch (stage) {
+            case KEY_LOAD -> getString(R.string.diagnostics_openai_stage_key);
+            case WEBRTC_SETUP -> getString(R.string.diagnostics_openai_stage_webrtc);
+            case SDP_OFFER -> getString(R.string.diagnostics_openai_stage_offer);
+            case SESSION_REQUEST -> getString(R.string.diagnostics_openai_stage_request);
+            case SDP_ANSWER -> getString(R.string.diagnostics_openai_stage_answer);
+            case SESSION_STARTED -> getString(R.string.diagnostics_openai_stage_started);
+            case CONNECTED -> getString(R.string.diagnostics_openai_stage_connected);
+        };
+    }
+
+    private void updateOpenAiDiagnosticUi() {
+        if (diagnosticsOpenAiResult != null) diagnosticsOpenAiResult.setText(diagnosticsOpenAiResultText());
+        if (diagnosticsOpenAiTest != null) diagnosticsOpenAiTest.setEnabled(!isOpenAiDiagnosticRunning);
+        if (diagnosticsReportView != null) diagnosticsReportView.setText(buildDiagnosticsReport());
+    }
+
+    private void stopOpenAiDiagnostic() {
+        OpenAiLiveTransport transport = diagnosticsOpenAiTransport;
+        if (transport == null) return;
+        diagnosticsOpenAiTransport = null;
+        isOpenAiDiagnosticRunning = false;
+        diagnosticsOpenAiGeneration++;
+        if (diagnosticsOpenAiTimeout != null) {
+            main.removeCallbacks(diagnosticsOpenAiTimeout);
+            diagnosticsOpenAiTimeout = null;
+        }
+        diagnosticsOpenAiStatus = getString(R.string.diagnostics_openai_cancelled);
+        transport.close();
+        updateOpenAiDiagnosticUi();
     }
 
     private void runGeminiConnectionDiagnostic() {
@@ -1040,6 +1208,12 @@ public final class MainActivity extends Activity implements ActiveCall.Listener,
                                 : R.string.diagnostics_key_missing)))
                 .append("\n").append(getString(R.string.diagnostics_connection_not_run));
 
+        report.append("\n\n").append(getString(R.string.diagnostics_openai_heading))
+                .append("\n").append(getString(R.string.diagnostics_api_key,
+                        getString(hasOpenAiKey() ? R.string.diagnostics_key_configured
+                                : R.string.diagnostics_key_missing)))
+                .append("\n").append(diagnosticsOpenAiResultText());
+
         WearablesIntegration integration = ((ProactiviewApp) getApplication()).wearables();
         report.append("\n\n").append(getString(R.string.diagnostics_meta_heading));
         if (!integration.isAvailable()) {
@@ -1067,6 +1241,8 @@ public final class MainActivity extends Activity implements ActiveCall.Listener,
                 .append(integration.lastConnectionDiagnosticStageCode())
                 .append("\nMeta DAT session error code: ")
                 .append(integration.lastSessionDiagnosticCode() == null ? "none" : integration.lastSessionDiagnosticCode())
+                .append("\nMeta DAT diagnostic failure code: ")
+                .append(integration.lastDiagnosticFailureCode() == null ? "none" : integration.lastDiagnosticFailureCode())
                 .append("\nMeta DAT diagnostic state: ")
                 .append(integration.lastConnectionDiagnosticStateCode())
                 .append("\nMeta DAT diagnostic steps: ")
@@ -1161,7 +1337,13 @@ public final class MainActivity extends Activity implements ActiveCall.Listener,
         if (app.wearables().startRegistration(this)) {
             setNotice(R.string.meta_glasses_registration_started);
         } else {
-            setNotice(R.string.camera_error);
+            int message = switch (metaRegistrationState) {
+                case REGISTERED -> R.string.meta_glasses_status_registered;
+                case REGISTERING -> R.string.meta_glasses_status_registering;
+                case UNREGISTERING -> R.string.meta_glasses_status_unregistering;
+                case UNKNOWN, UNREGISTERED -> R.string.camera_error;
+            };
+            setNotice(message);
         }
     }
 
@@ -1192,6 +1374,25 @@ public final class MainActivity extends Activity implements ActiveCall.Listener,
             if (destroyed) return;
             button.setEnabled(true);
             int message = metaConnectionDiagnosticNotice(result);
+            WearablesIntegration integration = app.wearables();
+            if (result == WearablesIntegration.DiagnosticResult.UNAVAILABLE
+                    && "camera_permission_check".equals(integration.lastConnectionDiagnosticStageCode())
+                    && integration.lastDiagnosticFailureCode() != null) {
+                message = R.string.meta_glasses_diagnostic_permission_check_failed;
+            }
+            metaDiagnosticRecoveryCode = switch (result) {
+                case APP_NOT_REGISTERED -> "app_not_registered";
+                case CAMERA_PERMISSION_REQUIRED -> "camera_permission_required";
+                case CAMERA_STREAM_FAILED, CAMERA_STREAM_TIMEOUT, CAMERA_STOP_FAILED ->
+                        integration.lastSessionDiagnosticCode();
+                default -> "";
+            };
+            if (sessionGlassesAppUpdateRequired(integration)
+                    || "app_not_registered".equals(metaDiagnosticRecoveryCode)
+                    || "camera_permission_required".equals(metaDiagnosticRecoveryCode)) {
+                message = metaDiagnosticRecoveryNotice(integration);
+            }
+            refreshMetaDiagnosticRecoveryAction(integration);
             metaDiagnosticResult = message;
             if (resultView != null && screen == Screen.DIAGNOSTICS) resultView.setText(message);
             if (diagnosticsReportView != null && screen == Screen.DIAGNOSTICS) {
@@ -1199,6 +1400,58 @@ public final class MainActivity extends Activity implements ActiveCall.Listener,
             }
             setNotice(message);
         }));
+    }
+
+    private boolean sessionGlassesAppUpdateRequired(WearablesIntegration integration) {
+        String code = metaDiagnosticRecoveryCode != null
+                ? metaDiagnosticRecoveryCode : integration.lastSessionDiagnosticCode();
+        return MetaConnectionDiagnosticUiPolicy.requiresGlassesAppUpdate(code);
+    }
+
+    private MetaConnectionDiagnosticUiPolicy.RecoveryAction metaDiagnosticRecoveryAction(
+            WearablesIntegration integration) {
+        String code = metaDiagnosticRecoveryCode != null
+                ? metaDiagnosticRecoveryCode : integration.lastSessionDiagnosticCode();
+        return MetaConnectionDiagnosticUiPolicy.recoveryAction(code, metaRegistrationState);
+    }
+
+    private int metaDiagnosticRecoveryNotice(WearablesIntegration integration) {
+        return switch (metaDiagnosticRecoveryAction(integration)) {
+            case REGISTER -> R.string.meta_glasses_diagnostic_not_registered;
+            case REQUEST_CAMERA_PERMISSION -> R.string.meta_glasses_diagnostic_permission;
+            case UPDATE -> R.string.meta_glasses_diagnostic_update_required;
+            case WAIT -> R.string.meta_glasses_status_unknown;
+            case NONE -> metaDiagnosticResult;
+        };
+    }
+
+    private void refreshMetaDiagnosticRecoveryAction(WearablesIntegration integration) {
+        if (diagnosticsMetaUpdateButton == null || screen != Screen.DIAGNOSTICS) return;
+        MetaConnectionDiagnosticUiPolicy.RecoveryAction action = metaDiagnosticRecoveryAction(integration);
+        boolean visible = action == MetaConnectionDiagnosticUiPolicy.RecoveryAction.REGISTER
+                || action == MetaConnectionDiagnosticUiPolicy.RecoveryAction.REQUEST_CAMERA_PERMISSION
+                || action == MetaConnectionDiagnosticUiPolicy.RecoveryAction.UPDATE;
+        diagnosticsMetaUpdateButton.setVisibility(visible ? View.VISIBLE : View.GONE);
+        if (!visible) return;
+        int label = switch (action) {
+            case REGISTER -> R.string.meta_glasses_register;
+            case REQUEST_CAMERA_PERMISSION -> R.string.meta_glasses_request_camera_permission;
+            case UPDATE -> R.string.meta_glasses_open_update;
+            case NONE, WAIT -> R.string.meta_glasses_open_update;
+        };
+        diagnosticsMetaUpdateButton.setText(label);
+    }
+
+    private void handleMetaDiagnosticRecoveryAction() {
+        WearablesIntegration integration = ((ProactiviewApp) getApplication()).wearables();
+        switch (metaDiagnosticRecoveryAction(integration)) {
+            case REGISTER -> startMetaGlassesRegistration();
+            case REQUEST_CAMERA_PERMISSION -> requestMetaCameraPermission();
+            case UPDATE -> setNotice(integration.openDATGlassesAppUpdate(this)
+                    ? R.string.meta_glasses_update_opened : R.string.meta_glasses_update_open_failed);
+            case WAIT -> setNotice(R.string.meta_glasses_status_unknown);
+            case NONE -> { }
+        }
     }
 
     private int metaConnectionDiagnosticNotice(WearablesIntegration.DiagnosticResult result) {
@@ -1265,6 +1518,7 @@ public final class MainActivity extends Activity implements ActiveCall.Listener,
         if (!integration.isAvailable()) {
             metaCameraPermissionStatus = null;
             renderMetaCameraPermissionStatus(null);
+            refreshDiagnosticsReportIfVisible();
             return;
         }
         long generation = ++metaCameraPermissionCheckGeneration;
@@ -1279,7 +1533,14 @@ public final class MainActivity extends Activity implements ActiveCall.Listener,
             }
             editor.apply();
             renderMetaCameraPermissionStatus(granted);
+            refreshDiagnosticsReportIfVisible();
         }));
+    }
+
+    private void refreshDiagnosticsReportIfVisible() {
+        if (screen == Screen.DIAGNOSTICS && diagnosticsReportView != null) {
+            diagnosticsReportView.setText(buildDiagnosticsReport());
+        }
     }
 
     private void renderMetaCameraPermissionStatus(Boolean granted) {
@@ -1320,6 +1581,17 @@ public final class MainActivity extends Activity implements ActiveCall.Listener,
                 refreshMetaCameraPermissionStatus();
             }
             refreshMetaUnregistrationButton();
+            if (screen == Screen.DIAGNOSTICS) {
+                WearablesIntegration integration = ((ProactiviewApp) getApplication()).wearables();
+                refreshMetaDiagnosticRecoveryAction(integration);
+                if (sessionGlassesAppUpdateRequired(integration)) {
+                    metaDiagnosticResult = metaDiagnosticRecoveryNotice(integration);
+                    if (diagnosticsMetaRecoveryResultView != null) {
+                        diagnosticsMetaRecoveryResultView.setText(metaDiagnosticResult);
+                    }
+                    if (diagnosticsReportView != null) diagnosticsReportView.setText(buildDiagnosticsReport());
+                }
+            }
         });
     }
 
@@ -1503,6 +1775,23 @@ public final class MainActivity extends Activity implements ActiveCall.Listener,
 
         content = modelsPage;
         add(content, heading(R.string.settings_section_models, 20), 8);
+        String savedLiveModelId = preferences.getString(
+                LIVE_MODEL_PREFERENCE, GeminiAPIKeyValidator.REQUIRED_MODEL_ID);
+        Button liveModelButton = button(0, ButtonStyle.SECONDARY, null);
+        int selectedProviderId = LiveProviderCatalogNative.providerForModel(savedLiveModelId);
+        LiveProviderCatalogNative.Provider selectedProvider = LiveProviderCatalogNative.get(selectedProviderId);
+        String providerStatus = selectedProvider == null
+                ? getString(R.string.live_provider_unrecognized)
+                : liveProviderStatusText(savedLiveModelId);
+        liveModelButton.setText(getString(R.string.settings_live_model_selected, savedLiveModelId));
+        liveModelButton.setEnabled(true);
+        liveModelButton.setOnClickListener(view -> chooseLiveProvider(liveModelButton));
+        add(content, liveModelButton, 12);
+        liveProviderStatusLabel = label(providerStatus, 15);
+        liveProviderStatusLabel.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        add(content, liveProviderStatusLabel, 4);
+        add(content, label(R.string.settings_live_model_info, 15), 0);
+        add(content, heading(R.string.settings_provider_gemini, 18), 8);
         EditText key = keyEditor();
         add(content, key, 4);
         addKeyVisibilityControl(content, key);
@@ -1521,31 +1810,21 @@ public final class MainActivity extends Activity implements ActiveCall.Listener,
         importKeys.setOnClickListener(view -> pickApiKeys(key, remove, importKeys, continueToCall));
         add(content, importKeys, 4);
         add(content, label(R.string.key_import_help, 14), 0);
-        String savedLiveModelId = preferences.getString(
-                LIVE_MODEL_PREFERENCE, GeminiAPIKeyValidator.REQUIRED_MODEL_ID);
-        Button liveModelButton = button(0, ButtonStyle.SECONDARY, null);
-        int selectedProviderId = LiveProviderCatalogNative.providerForModel(savedLiveModelId);
-        LiveProviderCatalogNative.Provider selectedProvider = LiveProviderCatalogNative.get(selectedProviderId);
-        String providerStatus = selectedProvider == null
-                ? getString(R.string.live_provider_unrecognized)
-                : liveProviderStatusText(savedLiveModelId);
-        liveModelButton.setText(getString(R.string.settings_live_model_selected, savedLiveModelId));
-        liveModelButton.setEnabled(true);
-        liveModelButton.setOnClickListener(view -> chooseLiveProvider(liveModelButton));
-        add(content, liveModelButton, 12);
-        liveProviderStatusLabel = label(providerStatus, 15);
-        liveProviderStatusLabel.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-        add(content, liveProviderStatusLabel, 4);
-        add(content, label(R.string.settings_live_model_info, 15), 0);
+        add(content, heading(R.string.settings_provider_openai, 18), 12);
         Button openAiKeyButton = button(R.string.settings_openai_api_key, ButtonStyle.SECONDARY,
                 this::showOpenAiApiKeyDialog);
-        add(content, openAiKeyButton, 8);
+        add(content, openAiKeyButton, 4);
         openAiKeyStatusLabel = label(R.string.settings_openai_api_key_missing, 14);
         openAiKeyStatusLabel.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         add(content, openAiKeyStatusLabel, 2);
         add(content, label(R.string.settings_openai_api_key_help, 14), 0);
         updateOpenAiKeyStatus();
-        add(content, label(R.string.settings_qwen_config_info, 15), 8);
+        add(content, heading(R.string.settings_provider_alibaba, 18), 12);
+        add(content, label(R.string.settings_qwen_broker_required, 15), 4);
+        Button qwenKeyDialogButton = button(R.string.settings_qwen_api_key_temporary, ButtonStyle.SECONDARY,
+                this::showQwenApiKeyDialog);
+        add(content, qwenKeyDialogButton, 4);
+        add(content, label(R.string.settings_qwen_config_info, 14), 0);
         EditText qwenRegion = new EditText(this);
         qwenRegion.setId(View.generateViewId());
         qwenRegion.setSingleLine(true);
@@ -2152,6 +2431,44 @@ public final class MainActivity extends Activity implements ActiveCall.Listener,
                 ? R.string.settings_openai_api_key_saved : R.string.settings_openai_api_key_missing);
     }
 
+    private void showQwenApiKeyDialog() {
+        EditText input = keyEditor();
+        input.setHint(R.string.qwen_api_key_hint);
+        input.setContentDescription(getString(R.string.qwen_api_key_hint));
+        input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD
+                | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        input.setSingleLine(true);
+        input.setSaveEnabled(false);
+        input.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS);
+
+        LinearLayout dialogContent = new LinearLayout(this);
+        dialogContent.setOrientation(LinearLayout.VERTICAL);
+        dialogContent.addView(label(R.string.qwen_api_key_temporary_info, 14),
+                new LinearLayout.LayoutParams(-1, -2));
+        dialogContent.addView(input, new LinearLayout.LayoutParams(-1, -2));
+
+        LinearLayout keyActions = new LinearLayout(this);
+        keyActions.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
+        keyActions.setBaselineAligned(false);
+        Button paste = button(R.string.key_paste, ButtonStyle.SECONDARY, () -> pasteKey(input));
+        Button create = button(R.string.settings_qwen_api_key_create, ButtonStyle.SECONDARY,
+                () -> openInBrowser("https://bailian.console.aliyun.com/?tab=model#/api-key"));
+        LinearLayout.LayoutParams pasteParams = new LinearLayout.LayoutParams(0, -2, 1);
+        pasteParams.rightMargin = dp(8);
+        keyActions.addView(paste, pasteParams);
+        keyActions.addView(create, new LinearLayout.LayoutParams(0, -2, 1));
+        dialogContent.addView(keyActions, new LinearLayout.LayoutParams(-1, -2));
+
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle(R.string.settings_qwen_api_key_temporary)
+                .setView(dialogContent)
+                .setPositiveButton(android.R.string.ok, null)
+                .create();
+        dialog.setOnDismissListener(ignored -> input.setText(""));
+        dialog.show();
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> dialog.dismiss());
+    }
+
     private void showOpenAiApiKeyDialog() {
         EditText input = keyEditor();
         input.setHint(R.string.openai_api_key_hint);
@@ -2161,9 +2478,23 @@ public final class MainActivity extends Activity implements ActiveCall.Listener,
         load(() -> new OpenAIAPIKeyStore(getApplicationContext()).read(), stored -> {
             if (stored != null) input.setText(stored);
             input.setSelection(input.length());
+            LinearLayout keyDialogContent = new LinearLayout(this);
+            keyDialogContent.setOrientation(LinearLayout.VERTICAL);
+            keyDialogContent.addView(input, new LinearLayout.LayoutParams(-1, -2));
+            LinearLayout keyActions = new LinearLayout(this);
+            keyActions.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
+            keyActions.setBaselineAligned(false);
+            Button paste = button(R.string.key_paste, ButtonStyle.SECONDARY, () -> pasteKey(input));
+            Button create = button(R.string.settings_openai_api_key_create, ButtonStyle.SECONDARY,
+                    () -> openInBrowser("https://platform.openai.com/api-keys"));
+            LinearLayout.LayoutParams pasteParams = new LinearLayout.LayoutParams(0, -2, 1);
+            pasteParams.rightMargin = dp(8);
+            keyActions.addView(paste, pasteParams);
+            keyActions.addView(create, new LinearLayout.LayoutParams(0, -2, 1));
+            keyDialogContent.addView(keyActions, new LinearLayout.LayoutParams(-1, -2));
             AlertDialog dialog = new AlertDialog.Builder(this)
                     .setTitle(R.string.settings_openai_api_key)
-                    .setView(input)
+                    .setView(keyDialogContent)
                     .setPositiveButton(R.string.save, null)
                     .setNegativeButton(android.R.string.cancel, null)
                     .setNeutralButton(R.string.key_remove, null)
@@ -3165,10 +3496,16 @@ public final class MainActivity extends Activity implements ActiveCall.Listener,
             boolean voiceInvocationPending = pendingMetaVoiceInvocationPermission;
             boolean cameraStartPending = pendingMetaCameraStart;
             boolean cameraPermissionPending = pendingMetaCameraPermissionRequest;
+            boolean cameraSourceSelectionPending = pendingMetaCameraSourceSelection;
             pendingMetaVoiceInvocationPermission = false;
             pendingMetaCameraStart = false;
             pendingMetaCameraPermissionRequest = false;
+            pendingMetaCameraSourceSelection = false;
             if (hasPermission(Manifest.permission.BLUETOOTH_CONNECT)) {
+                if (cameraSourceSelectionPending && call != null && !destroyed) {
+                    call.setPreferredCameraSource(true);
+                    updateCameraSourceSelector();
+                }
                 if (voiceInvocationPending && !((ProactiviewApp) getApplication()).wearables()
                         .startVoiceInvocations(this)) {
                     setNotice(R.string.meta_voice_invocation_error);
@@ -3181,6 +3518,7 @@ public final class MainActivity extends Activity implements ActiveCall.Listener,
             } else {
                 boolean startPhoneFallback = cameraStartPending && call != null && visible;
                 if (startPhoneFallback) enableCallMedia(false);
+                if (cameraSourceSelectionPending) updateCameraSourceSelector();
                 setNotice(voiceInvocationPending ? R.string.meta_voice_invocation_permission_denied
                         : R.string.meta_glasses_bluetooth_denied);
             }
@@ -3256,6 +3594,47 @@ public final class MainActivity extends Activity implements ActiveCall.Listener,
             }
         });
         add(content, cameraButton, 10);
+        ProactiviewApp app = (ProactiviewApp) getApplication();
+        if (app.wearables().isAvailable()) {
+            boolean metaPreferred = preferences.getBoolean(
+                    WearablesIntegration.AUTO_CAMERA_SOURCE_PREFERENCE, true);
+            cameraSourceSelector = new RadioGroup(this);
+            cameraSourceSelector.setOrientation(RadioGroup.VERTICAL);
+            callPhoneCameraSource = lens(R.string.camera_source_phone);
+            callMetaCameraSource = lens(R.string.camera_source_meta);
+            cameraSourceSelector.addView(callPhoneCameraSource, new RadioGroup.LayoutParams(-1, -2));
+            cameraSourceSelector.addView(callMetaCameraSource, new RadioGroup.LayoutParams(-1, -2));
+            cameraSourceSelector.check(metaPreferred
+                    ? callMetaCameraSource.getId() : callPhoneCameraSource.getId());
+            cameraSourceSelector.setOnCheckedChangeListener((group, checkedId) -> {
+                if (updatingCameraSourceSelector || call == null) return;
+                boolean useMeta = checkedId == callMetaCameraSource.getId();
+                if (!useMeta && checkedId != callPhoneCameraSource.getId()) return;
+                if (useMeta && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+                        && !hasPermission(Manifest.permission.BLUETOOTH_CONNECT)) {
+                    pendingMetaCameraSourceSelection = true;
+                    updateCameraSourceSelector();
+                    if (!pendingMetaCameraStart && !pendingMetaCameraPermissionRequest
+                            && !pendingMetaVoiceInvocationPermission) {
+                        requestPermissions(new String[]{Manifest.permission.BLUETOOTH_CONNECT},
+                                META_BLUETOOTH_PERMISSION);
+                    }
+                    return;
+                }
+                call.setPreferredCameraSource(useMeta);
+                updateCameraSourceSelector();
+            });
+            add(content, heading(R.string.camera_source_label, 18), 8);
+            add(content, cameraSourceSelector, 0);
+            cameraSourceStatus = label(0, 15);
+            cameraSourceStatus.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+            add(content, cameraSourceStatus, 0);
+        } else {
+            cameraSourceSelector = null;
+            callPhoneCameraSource = null;
+            callMetaCameraSource = null;
+            cameraSourceStatus = null;
+        }
         RadioGroup lenses = new RadioGroup(this);
         lenses.setOrientation(RadioGroup.VERTICAL);
         rearLens = lens(R.string.lens_back);
@@ -3484,10 +3863,47 @@ public final class MainActivity extends Activity implements ActiveCall.Listener,
         }
         rearLens.setEnabled(controlsEnabled && !call.isSharingScreen());
         frontLens.setEnabled(controlsEnabled && !call.isSharingScreen());
+        if (cameraSourceSelector != null) cameraSourceSelector.setEnabled(controlsEnabled);
         textIfChanged(microphoneButton, call.wantsMicrophone() ? R.string.mic_mute : R.string.mic_unmute);
         textIfChanged(cameraButton, call.wantsCamera() ? R.string.camera_disable : R.string.camera_enable);
+        updateCameraSourceSelector();
         if (call.microphoneState == ActiveCall.MediaState.ERROR) setNotice(R.string.mic_error);
         else if (call.cameraState == ActiveCall.MediaState.ERROR) setNotice(R.string.camera_error);
+    }
+
+    @Override
+    public void onCameraSourceChanged() {
+        if (Looper.myLooper() == Looper.getMainLooper()) updateCameraSourceSelector();
+        else main.post(this::updateCameraSourceSelector);
+    }
+
+    private void updateCameraSourceSelector() {
+        if (call == null || cameraSourceSelector == null || callPhoneCameraSource == null
+                || callMetaCameraSource == null) return;
+        boolean metaPreferred = preferences.getBoolean(WearablesIntegration.AUTO_CAMERA_SOURCE_PREFERENCE, true);
+        int selectedId = metaPreferred ? callMetaCameraSource.getId() : callPhoneCameraSource.getId();
+        if (cameraSourceSelector.getCheckedRadioButtonId() != selectedId) {
+            updatingCameraSourceSelector = true;
+            cameraSourceSelector.check(selectedId);
+            updatingCameraSourceSelector = false;
+        }
+        if (cameraSourceStatus == null) return;
+        if (call.cameraState == ActiveCall.MediaState.ERROR) {
+            cameraSourceStatus.setText(getString(R.string.camera_source_actual, getString(R.string.camera_error)));
+        } else if (!call.wantsCamera()) {
+            cameraSourceStatus.setText(getString(R.string.camera_source_actual,
+                    getString(R.string.camera_source_off)));
+        } else if (metaPreferred && call.isUsingPhoneCamera()) {
+            cameraSourceStatus.setText(R.string.camera_source_fallback_phone);
+        } else if (call.isUsingMetaCamera()) {
+            cameraSourceStatus.setText(getString(R.string.camera_source_actual,
+                    getString(R.string.camera_source_meta)));
+        } else if (call.isUsingPhoneCamera()) {
+            cameraSourceStatus.setText(getString(R.string.camera_source_actual,
+                    getString(R.string.camera_source_phone)));
+        } else {
+            cameraSourceStatus.setText(R.string.camera_source_checking);
+        }
     }
 
     @Override

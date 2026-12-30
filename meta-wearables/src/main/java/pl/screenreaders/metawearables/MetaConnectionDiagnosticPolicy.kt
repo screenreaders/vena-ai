@@ -46,10 +46,45 @@ internal class CameraDiagnosticTrace {
 
 internal object MetaConnectionDiagnosticPolicy {
     fun sessionErrorCode(error: com.meta.wearable.dat.core.types.DeviceSessionError): String =
-        if (error == com.meta.wearable.dat.core.types.DeviceSessionError.DAT_APP_ON_THE_GLASSES_UPDATE_REQUIRED) {
-            "session_glasses_app_update_required"
-        } else {
-            "session_other"
+        when (error) {
+            com.meta.wearable.dat.core.types.DeviceSessionError.CAPABILITY_DENIED -> "session_capability_denied"
+            com.meta.wearable.dat.core.types.DeviceSessionError.NO_ELIGIBLE_DEVICE -> "session_no_eligible_device"
+            com.meta.wearable.dat.core.types.DeviceSessionError.SESSION_ALREADY_STOPPED -> "session_already_stopped"
+            com.meta.wearable.dat.core.types.DeviceSessionError.SESSION_IDLE -> "session_idle"
+            com.meta.wearable.dat.core.types.DeviceSessionError.CAPABILITY_ALREADY_ADDED -> "session_capability_already_added"
+            com.meta.wearable.dat.core.types.DeviceSessionError.CAPABILITY_NOT_FOUND -> "session_capability_not_found"
+            com.meta.wearable.dat.core.types.DeviceSessionError.DEVICE_DISCONNECTED -> "session_device_disconnected"
+            com.meta.wearable.dat.core.types.DeviceSessionError.SESSION_ENDED_BY_DEVICE -> "session_ended_by_device"
+            com.meta.wearable.dat.core.types.DeviceSessionError.SESSION_ALREADY_EXISTS -> "session_already_exists"
+            com.meta.wearable.dat.core.types.DeviceSessionError.THERMAL_CRITICAL -> "session_thermal_critical"
+            com.meta.wearable.dat.core.types.DeviceSessionError.THERMAL_EMERGENCY -> "session_thermal_emergency"
+            com.meta.wearable.dat.core.types.DeviceSessionError.PEAK_POWER_SHUTDOWN -> "session_peak_power_shutdown"
+            com.meta.wearable.dat.core.types.DeviceSessionError.BATTERY_CRITICAL -> "session_battery_critical"
+            com.meta.wearable.dat.core.types.DeviceSessionError.DAT_APP_ON_THE_GLASSES_UPDATE_REQUIRED ->
+                "session_glasses_app_update_required"
+            com.meta.wearable.dat.core.types.DeviceSessionError.DWA_UNAVAILABLE -> "session_dwa_unavailable"
+            com.meta.wearable.dat.core.types.DeviceSessionError.INSUFFICIENT_SDK_VERSION -> "session_insufficient_sdk_version"
+            com.meta.wearable.dat.core.types.DeviceSessionError.DWA_OUT_OF_STU_RANGE -> "session_dwa_out_of_stu_range"
+            com.meta.wearable.dat.core.types.DeviceSessionError.NOT_REGISTERED -> "session_not_registered"
+            com.meta.wearable.dat.core.types.DeviceSessionError.UNEXPECTED_ERROR -> "session_unexpected_error"
+            com.meta.wearable.dat.core.types.DeviceSessionError.DEVICE_NOT_WORN -> "session_device_not_worn"
+        }
+
+    fun permissionCheckErrorCode(error: com.meta.wearable.dat.core.types.PermissionError): String =
+        when (error) {
+            com.meta.wearable.dat.core.types.PermissionError.NO_DEVICE -> "permission_check_no_device"
+            com.meta.wearable.dat.core.types.PermissionError.NO_DEVICE_WITH_CONNECTION ->
+                "permission_check_no_device_with_connection"
+            com.meta.wearable.dat.core.types.PermissionError.META_AI_NOT_INSTALLED ->
+                "permission_check_meta_ai_not_installed"
+            com.meta.wearable.dat.core.types.PermissionError.CONNECTION_ERROR ->
+                "permission_check_connection_error"
+            com.meta.wearable.dat.core.types.PermissionError.REQUEST_IN_PROGRESS ->
+                "permission_check_request_in_progress"
+            com.meta.wearable.dat.core.types.PermissionError.REQUEST_TIMEOUT ->
+                "permission_check_request_timeout"
+            com.meta.wearable.dat.core.types.PermissionError.INTERNAL_ERROR ->
+                "permission_check_internal_error"
         }
 
     const val SESSION_STOPPED_WITHOUT_TYPED_ERROR = "session_stopped_without_typed_error"
@@ -85,6 +120,9 @@ internal class DiagnosticRunState {
     @Volatile
     var sessionErrorCode: String? = null
         private set
+    @Volatile
+    var permissionCheckFailureCode: String? = null
+        private set
 
     private val trace = CameraDiagnosticTrace()
     private var terminal = false
@@ -99,6 +137,13 @@ internal class DiagnosticRunState {
     @Synchronized
     fun setSessionErrorCode(code: String) {
         if (!terminal && stage != CameraDiagnosticStage.COMPLETE) sessionErrorCode = code
+    }
+
+    @Synchronized
+    fun recordPermissionCheckFailure(error: com.meta.wearable.dat.core.types.PermissionError) {
+        if (!terminal && stage == CameraDiagnosticStage.CAMERA_PERMISSION_CHECK) {
+            permissionCheckFailureCode = MetaConnectionDiagnosticPolicy.permissionCheckErrorCode(error)
+        }
     }
 
     @Synchronized

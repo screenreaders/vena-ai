@@ -121,6 +121,7 @@ struct AppSettings: Codable, Equatable, Sendable {
         greeting = Self.defaultGreeting(for: languageCode)
         liveModelName = "gemini-4-live"
         liveProviderID = VENA_LIVE_PROVIDER_GEMINI
+    }
 
     init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)

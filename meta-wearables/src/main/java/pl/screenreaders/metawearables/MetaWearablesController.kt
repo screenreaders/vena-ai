@@ -22,6 +22,7 @@ import com.meta.wearable.dat.core.types.DeviceSessionError
 import com.meta.wearable.dat.core.types.LinkState
 import com.meta.wearable.dat.core.types.Permission
 import com.meta.wearable.dat.core.types.PermissionStatus
+import com.meta.wearable.dat.core.types.RegistrationState as DatRegistrationState
 import com.meta.wearable.dat.core.voiceinvocations.VoiceInvocationsStream
 import com.meta.wearable.dat.core.voiceinvocations.isVoiceInvocationsIntent
 import com.meta.wearable.dat.core.voiceinvocations.startVoiceInvocationsStream
@@ -171,8 +172,23 @@ class MetaWearablesController(context: Context) : AutoCloseable {
 
     fun startRegistration(activity: Activity): Boolean {
         if (!initialize()) return false
+        if (!shouldStartRegistration(Wearables.registrationState.value)) return false
         Wearables.startRegistration(activity)
         return true
+    }
+
+    fun openDATGlassesAppUpdate(activity: Activity): Boolean {
+        if (!initialize()) return false
+        return try {
+            var opened = false
+            Wearables.openDATGlassesAppUpdate(activity)
+                .onSuccess { opened = true }
+                .onFailure { error, _ -> listener?.onError(error.description) }
+            opened
+        } catch (error: Exception) {
+            listener?.onError(error.message ?: "Unable to open the Meta AI glasses update screen.")
+            false
+        }
     }
 
     fun checkCameraPermissionStatus(completion: (Boolean?) -> Unit) {
@@ -406,6 +422,8 @@ class MetaWearablesController(context: Context) : AutoCloseable {
 
     fun lastSessionDiagnosticCode(): String? = lastDiagnosticRunState?.sessionErrorCode
 
+    fun lastDiagnosticFailureCode(): String? = lastDiagnosticRunState?.permissionCheckFailureCode
+
     fun lastConnectionDiagnosticStateCode(): String = lastDiagnosticRunState?.stateCode ?: "not_run"
 
     fun runConnectionDiagnostic(quality: CameraQuality, callback: DiagnosticCallback) {
@@ -461,7 +479,10 @@ class MetaWearablesController(context: Context) : AutoCloseable {
                                 var permissionCheckFailed = false
                                 Wearables.checkPermissionStatus(Permission.CAMERA)
                                     .onSuccess { permissionStatus = it }
-                                    .onFailure { _, _ -> permissionCheckFailed = true }
+                                    .onFailure { error, _ ->
+                                        permissionCheckFailed = true
+                                        diagnosticRun.recordPermissionCheckFailure(error)
+                                    }
                                 if (permissionCheckFailed || permissionStatus == null) {
                                     DiagnosticResult.UNAVAILABLE
                                 } else {
@@ -535,6 +556,7 @@ class MetaWearablesController(context: Context) : AutoCloseable {
             }
 
             override fun onCameraPermissionRequired() {
+                diagnosticRun.setSessionErrorCode("camera_permission_required")
                 diagnosticRun.record(CameraDiagnosticStage.CAMERA_PERMISSION_DENIED)
                 firstFrame.complete(DiagnosticResult.CAMERA_PERMISSION_REQUIRED)
             }

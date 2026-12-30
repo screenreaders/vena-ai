@@ -23,13 +23,21 @@ final class OpenAiLiveEventProtocol {
         return switch (type) {
             case "session.started" -> List.of(action(Kind.SESSION_STARTED));
             case "session.closed" -> List.of(action(Kind.SESSION_CLOSED));
-            case "error" -> List.of(new Action(Kind.FAILURE, false,
-                    "OpenAI Live reported an error", null, null, null, null));
+            case "error" -> failure(event);
             case "session.input_transcript.delta" -> transcript(false, event.optString("delta", ""));
             case "session.output_transcript.delta" -> transcript(true, event.optString("delta", ""));
             case "response.event" -> acceptResponseEvent(event);
             default -> List.of();
         };
+    }
+
+    private static List<Action> failure(JSONObject event) {
+        JSONObject detail = event.optJSONObject("error");
+        String code = detail == null ? "" : detail.optString("code", "");
+        String message = code.matches("[A-Za-z0-9_-]{1,64}")
+                ? "OpenAI Live reported an error code: " + code
+                : "OpenAI Live reported an error";
+        return List.of(new Action(Kind.FAILURE, false, message, null, null, null, null));
     }
 
     private List<Action> acceptResponseEvent(JSONObject envelope) {

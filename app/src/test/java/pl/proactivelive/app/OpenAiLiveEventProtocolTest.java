@@ -42,6 +42,20 @@ public final class OpenAiLiveEventProtocolTest {
     }
 
     @Test
+    public void providerErrorKeepsOnlyAValidatedCodeAndNotProviderMessage() throws Exception {
+        OpenAiLiveEventProtocol protocol = new OpenAiLiveEventProtocol();
+        JSONObject error = new JSONObject().put("code", "invalid_model")
+                .put("message", "This must never be shown in diagnostics.");
+
+        OpenAiLiveEventProtocol.Action action = protocol.accept(
+                new JSONObject().put("type", "error").put("error", error)).get(0);
+
+        assertEquals(OpenAiLiveEventProtocol.Kind.FAILURE, action.kind());
+        assertEquals("OpenAI Live reported an error code: invalid_model", action.text());
+        assertFalse(action.text().contains("must never"));
+    }
+
+    @Test
     public void functionCallWaitsForCompletedResponseAndIsDeliveredOnce() throws Exception {
         OpenAiLiveEventProtocol protocol = new OpenAiLiveEventProtocol();
         JSONObject toolItem = new JSONObject().put("type", "function_call")

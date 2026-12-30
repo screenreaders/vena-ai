@@ -18,12 +18,12 @@ class AndroidTtsSettingsContractTests(unittest.TestCase):
         self.assertIn("showLocalTtsEngines(entries)", catalog)
         self.assertNotIn("Settings.ACTION_ACCESSIBILITY_SETTINGS", catalog)
 
-    def test_button_label_and_guidance_name_android_settings_target(self) -> None:
+    def test_hidden_catalog_has_no_orphaned_button_resource(self) -> None:
         polish = PL_STRINGS.read_text(encoding="utf-8")
         english = EN_STRINGS.read_text(encoding="utf-8")
 
-        self.assertIn('name="local_tts_catalog_installed_button">Pokaż zainstalowane głosy systemowe', polish)
-        self.assertIn('name="local_tts_catalog_installed_button">Browse installed system voices', english)
+        self.assertNotIn('name="local_tts_catalog_installed_button"', polish)
+        self.assertNotIn('name="local_tts_catalog_installed_button"', english)
         self.assertIn("Synteza mowy", polish)
         self.assertIn("Text-to-speech", english)
 

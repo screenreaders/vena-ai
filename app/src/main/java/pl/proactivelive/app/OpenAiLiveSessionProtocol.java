@@ -5,6 +5,7 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.util.List;
+import java.util.UUID;
 
 import okhttp3.MediaType;
 import okhttp3.Request;
@@ -91,6 +92,13 @@ final class OpenAiLiveSessionProtocol {
                 .put("strict", true).put("parameters", new JSONObject().put("type", "object")
                         .put("properties", new JSONObject()).put("required", new JSONArray())
                         .put("additionalProperties", false));
+    }
+
+    static JSONObject diagnosticPromptEvent() throws JSONException {
+        return new JSONObject().put("type", "session.commentary.append")
+                .put("event_id", UUID.randomUUID().toString())
+                .put("delegation_id", JSONObject.NULL)
+                .put("content", "Immediately say exactly: GPT-Live OK.");
     }
 
     static List<JSONObject> userTextEvents(String text) throws JSONException {

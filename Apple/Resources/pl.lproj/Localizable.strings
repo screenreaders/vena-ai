@@ -311,3 +311,12 @@
 "settings.api_keys_save" = "Sprawdź i dodaj klucz";
 "settings.api_keys_testing" = "Sprawdzanie klucza API…";
 "settings.api_keys_saved" = "Zapisano sprawdzone klucze API: %d.";
+
+/* Call-time camera source selector */
+"call.camera_source" = "Źródło obrazu";
+"call.camera_source_auto" = "Automatycznie: okulary Meta";
+"call.camera_source_phone" = "Tylko telefon";
+"call.camera_source_auto_selected" = "Wybrano automat: okulary Meta po połączeniu, w innym razie telefon";
+"call.camera_source_phone_selected" = "Wybrano aparat telefonu";
+"call.camera_source_meta_active_phone_selected" = "Aktywny aparat telefonu; wybrano tylko telefon";
+"call.camera_source_meta_active_auto_selected" = "Aktywny aparat okularów Meta; wybrano automat";

@@ -9,6 +9,15 @@ import org.junit.Test
 
 class MetaUnregistrationTest {
     @Test
+    fun registrationStartsOnlyWhenSdkStateIsUnregistered() {
+        assertTrue(shouldStartRegistration(DatRegistrationState.UNAVAILABLE))
+        assertTrue(shouldStartRegistration(DatRegistrationState.AVAILABLE))
+        assertFalse(shouldStartRegistration(DatRegistrationState.REGISTERING))
+        assertFalse(shouldStartRegistration(DatRegistrationState.REGISTERED))
+        assertFalse(shouldStartRegistration(DatRegistrationState.UNREGISTERING))
+    }
+
+    @Test
     fun mapsAllMetaRegistrationStatesWithoutCollapsingInProgressStates() {
         assertEquals(MetaWearablesController.RegistrationState.UNREGISTERED,
             mapRegistrationState(DatRegistrationState.UNAVAILABLE))

@@ -10,3 +10,6 @@ internal fun mapRegistrationState(state: DatRegistrationState): MetaWearablesCon
         DatRegistrationState.REGISTERED -> MetaWearablesController.RegistrationState.REGISTERED
         DatRegistrationState.UNREGISTERING -> MetaWearablesController.RegistrationState.UNREGISTERING
     }
+
+internal fun shouldStartRegistration(state: DatRegistrationState): Boolean =
+    state == DatRegistrationState.UNAVAILABLE || state == DatRegistrationState.AVAILABLE

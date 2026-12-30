@@ -311,3 +311,12 @@
 "settings.api_keys_save" = "Test and add key";
 "settings.api_keys_testing" = "Testing API key…";
 "settings.api_keys_saved" = "Saved %d tested API key(s).";
+
+/* Call-time camera source selector */
+"call.camera_source" = "Camera source";
+"call.camera_source_auto" = "Auto: Meta glasses";
+"call.camera_source_phone" = "Phone only";
+"call.camera_source_auto_selected" = "Auto selected; Meta glasses when connected, otherwise phone";
+"call.camera_source_phone_selected" = "Phone camera selected";
+"call.camera_source_meta_active_phone_selected" = "Phone camera active; phone-only selected";
+"call.camera_source_meta_active_auto_selected" = "Meta glasses camera active; automatic selection selected";

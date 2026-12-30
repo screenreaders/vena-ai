@@ -47,6 +47,7 @@ public interface WearablesIntegration {
     boolean isAvailable();
     boolean initialize();
     boolean startRegistration(Activity activity);
+    boolean openDATGlassesAppUpdate(Activity activity);
     void startUnregistration(Activity activity, Consumer<Boolean> completion);
     boolean startRegistrationMonitoring(RegistrationListener listener);
     void stopRegistrationMonitoring();
@@ -59,6 +60,7 @@ public interface WearablesIntegration {
     String lastConnectionDiagnosticStageCode();
     String lastConnectionDiagnosticTrace();
     String lastSessionDiagnosticCode();
+    String lastDiagnosticFailureCode();
     String lastConnectionDiagnosticStateCode();
     void startCamera(Listener listener, CameraFrameQuality quality);
     void stopCamera();

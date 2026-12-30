@@ -231,6 +231,17 @@ final class ActiveCall implements GeminiLive.Listener, OpenAiLiveTransport.Liste
 
     boolean isUsingMetaCamera() { return wearableCameraInUse; }
 
+    void setPreferredCameraSource(boolean metaWhenAvailable) {
+        preferences.edit().putBoolean(WearablesIntegration.AUTO_CAMERA_SOURCE_PREFERENCE, metaWhenAvailable).apply();
+        if (closed) return;
+        if (connected && wantsCamera() && !isMediaPaused() && !composingMessage) {
+            stopCamera();
+            cameraState = MediaState.STARTING;
+            startCamera();
+        }
+        listener.onStateChanged();
+    }
+
     void setMicrophone(boolean enabled) {
         if (isMediaPaused()) return;
         stopMicrophone();
