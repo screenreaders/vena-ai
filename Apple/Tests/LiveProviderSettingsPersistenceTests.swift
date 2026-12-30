@@ -43,6 +43,21 @@ final class LiveProviderSettingsPersistenceTests: XCTestCase {
         XCTAssertEqual(persisted.liveModelName, openAI.fixedModelID)
     }
 
+    func testUnknownProviderIDIsInferredFromSavedModel() throws {
+        guard let openAI = LiveProviderCatalog.providers.first(where: { $0.id == LiveProviderCatalog.openAIProviderID }) else {
+            XCTFail("Expected OpenAI in the shared provider catalog")
+            return
+        }
+
+        let selection = LiveProviderCatalog.normalizedSelection(
+            providerID: LiveProviderCatalog.invalidProviderID,
+            model: openAI.fixedModelID
+        )
+
+        XCTAssertEqual(selection.providerID, openAI.id)
+        XCTAssertEqual(selection.modelID, openAI.fixedModelID)
+    }
+
     @MainActor
     func testGeminiCatalogRefreshDoesNotReplaceOpenAISelection() async throws {
         let directory = FileManager.default.temporaryDirectory

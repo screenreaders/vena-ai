@@ -62,7 +62,7 @@ enum LiveProviderCatalog {
             return LiveProviderSelection(providerID: selectedProvider.id, modelID: fallbackModel)
         }
 
-        let inferredProvider = providerID(for: model)
+        let inferredProvider = LiveProviderCatalog.providerID(for: model)
         if inferredProvider != invalidProviderID {
             return LiveProviderSelection(providerID: inferredProvider, modelID: model)
         }
