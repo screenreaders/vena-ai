@@ -85,8 +85,8 @@ class SharedProviderReadinessCallPathTests(unittest.TestCase):
             for token in tokens:
                 self.assertEqual(
                     text.count(token),
-                    text.count(token + ".rawValue"),
-                    f"{path} must convert {token} to its Int32 raw value",
+                    text.count(f"Int32({token}.rawValue)"),
+                    f"{path} must explicitly convert {token} to Int32",
                 )
 
     def test_android_and_ios_route_gpt_live_through_their_live_transports(self):
