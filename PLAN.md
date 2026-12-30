@@ -1,3 +1,10 @@
+## Odbiór bieżącego kandydata Android i iOS CI — 30.12.2026
+
+- Android debug APK istnieje: `app/build/outputs/apk/debug/app-debug.apk`, package `info.screenreaders.vena`, versionCode 48, versionName `0.1.20+build.34`, 36 716 512 B, SHA-256 `2713c6afe9afa9df8efba23cfb74cc132ed66531aeec43f5c021eebaaf23a1a1`; podpis v2 zweryfikowany, certyfikat `a0fabb538ab78b7c034e23c3b525961312ec78522277791affa8abe6e0c60a86`. To debug APK, nie release. Poprzedni zapis potwierdzał kopię na pulpicie Windows, ale w tej turze nie weryfikowano instalacji ani UI na telefonie.
+- Ostatni wykonany build Android (`--rerun-tasks`) miał app 97/97 i Meta Wearables 45/45 testów, 0 failures/errors/skips; lint debug/release 0 findings. Kontrakty Python po zmianie testu iOS: 259/259 PASS. Nie są to testy UI na Samsungu ani type-check iOS.
+- iOS run `52814144798` dla SHA `2cea8c1def2744e5023ce248f01714361fe5ec7d` jest **completed failure**: 161/162 PASS, 1 FAIL. `testSystemowyAudytDostepnosci` dostał `Code=-56, Audit failed to complete in time` po 93,6 s; kroki archive/package/upload pominięto, IPA brak. Log nie rozstrzyga przyczyny wewnątrz audytu.
+- Lokalnie uproszczono wywołanie do pełnego `performAccessibilityAudit()` i zachowano asercję pustego zbioru findings; callback nie jest używany, audyt nie został wyłączony. Zaktualizowano też kontrakt Python. To oczekuje na rzeczywisty XCTest/Apple type-check na CI.
+
 ## Bieżący status dostawy i kierunek Personalizacji Vena AI — 30.12.2026
 
 - Priorytet Waldka: potrzebne są rzeczywiście działające i dostarczone APK oraz IPA, a nie sama koncepcja ani raport testów. Bieżące artefakty dotyczą zmian selektora domyślnego providera/modelu Gemini/OpenAI; Personalizacja jest przyjętym kierunkiem docelowym, ale nie została jeszcze zaimplementowana w tych paczkach.
