@@ -931,16 +931,16 @@ final class AppModel: ObservableObject {
             hasRegion: !settings.qwenRegion.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
             hasWorkspace: !settings.qwenWorkspace.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         )
-        guard readiness == VENA_LIVE_START_READY else {
+        guard readiness == LiveProviderCatalog.startReadyStatus else {
             let message: String
             switch readiness {
-            case VENA_LIVE_START_API_KEY_REQUIRED:
+            case LiveProviderCatalog.startApiKeyRequiredStatus:
                 message = L("home.no_key")
-            case VENA_LIVE_START_REGION_REQUIRED:
+            case LiveProviderCatalog.startRegionRequiredStatus:
                 message = L("live.provider.region_required")
-            case VENA_LIVE_START_WORKSPACE_REQUIRED:
+            case LiveProviderCatalog.startWorkspaceRequiredStatus:
                 message = L("live.provider.workspace_required")
-            case VENA_LIVE_START_BROKER_REQUIRED:
+            case LiveProviderCatalog.startBrokerRequiredStatus:
                 message = L("live.provider.broker_required")
             default:
                 message = L("live.provider.invalid_configuration")
@@ -1292,7 +1292,7 @@ final class AppModel: ObservableObject {
         guard settings.automaticCameraSource != automatic else { return }
         var updated = settings
         updated.automaticCameraSource = automatic
-        await updateSettings(updated)
+        await saveSettings(updated)
     }
 
     func switchCamera() async {

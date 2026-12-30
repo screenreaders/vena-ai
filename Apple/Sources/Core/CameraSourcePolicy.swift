@@ -27,11 +27,9 @@ enum CameraSourcePolicy {
             glassesConnected ? 1 : 0,
             metaCameraUnavailableForCurrentConnection ? 1 : 0
         )
-        switch source {
-        case VENA_CAMERA_SOURCE_META: return .meta
-        case VENA_CAMERA_SOURCE_PHONE: return .phone
-        default: return .waiting
-        }
+        if source == Int32(VENA_CAMERA_SOURCE_META.rawValue) { return .meta }
+        if source == Int32(VENA_CAMERA_SOURCE_PHONE.rawValue) { return .phone }
+        return .waiting
     }
 
     static func preferredSourceCode(

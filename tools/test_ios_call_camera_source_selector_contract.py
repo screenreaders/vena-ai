@@ -4,6 +4,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 APP = (ROOT / "Apple/Sources/App/AppModel.swift").read_text()
 VIEW = (ROOT / "Apple/Sources/App/RootView.swift").read_text()
+POLICY = (ROOT / "Apple/Sources/Core/CameraSourcePolicy.swift").read_text()
 
 
 class IOSCallCameraSourceSelectorContractTests(unittest.TestCase):
@@ -29,8 +30,10 @@ class IOSCallCameraSourceSelectorContractTests(unittest.TestCase):
 
     def test_call_source_selection_falls_back_and_applies_to_active_camera(self):
         self.assertIn("updated.automaticCameraSource = automatic", APP)
-        self.assertIn("await updateSettings(updated)", APP)
+        self.assertIn("await saveSettings(updated)", APP)
         self.assertIn("await applyCameraState(enabled: true)", APP)
+        self.assertIn("Int32(VENA_CAMERA_SOURCE_META.rawValue)", POLICY)
+        self.assertIn("Int32(VENA_CAMERA_SOURCE_PHONE.rawValue)", POLICY)
         self.assertIn("metaWearables.isDeviceConnected", APP)
         self.assertIn("metaWearables.checkCameraPermission()", APP)
         self.assertIn('call.camera_source_phone', VIEW)

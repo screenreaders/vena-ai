@@ -15,6 +15,11 @@ enum LiveProviderCatalog {
     static let geminiProviderID: Int32 = Int32(VENA_LIVE_PROVIDER_GEMINI.rawValue)
     static let openAIProviderID: Int32 = Int32(VENA_LIVE_PROVIDER_OPENAI.rawValue)
     static let qwenProviderID: Int32 = Int32(VENA_LIVE_PROVIDER_QWEN.rawValue)
+    static let startReadyStatus = Int32(VENA_LIVE_START_READY.rawValue)
+    static let startApiKeyRequiredStatus = Int32(VENA_LIVE_START_API_KEY_REQUIRED.rawValue)
+    static let startRegionRequiredStatus = Int32(VENA_LIVE_START_REGION_REQUIRED.rawValue)
+    static let startWorkspaceRequiredStatus = Int32(VENA_LIVE_START_WORKSPACE_REQUIRED.rawValue)
+    static let startBrokerRequiredStatus = Int32(VENA_LIVE_START_BROKER_REQUIRED.rawValue)
 
     static let providers: [LiveProvider] = {
         (0..<vena_live_provider_count()).compactMap { index in

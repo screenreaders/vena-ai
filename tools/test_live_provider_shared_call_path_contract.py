@@ -39,6 +39,20 @@ class SharedProviderReadinessCallPathTests(unittest.TestCase):
         self.assertLess(start.index("LiveProviderCatalog.startStatus("), start.index("requestRecordPermission()"))
         self.assertLess(start.index("LiveProviderCatalog.startStatus("), start.index("transport.connect("))
 
+    def test_ios_provider_readiness_codes_are_explicitly_mapped_from_c_enum(self):
+        catalog = source("Apple/Sources/App/LiveProviderCatalog.swift")
+        model = source("Apple/Sources/App/AppModel.swift")
+        statuses = {
+            "startReadyStatus": "VENA_LIVE_START_READY",
+            "startApiKeyRequiredStatus": "VENA_LIVE_START_API_KEY_REQUIRED",
+            "startRegionRequiredStatus": "VENA_LIVE_START_REGION_REQUIRED",
+            "startWorkspaceRequiredStatus": "VENA_LIVE_START_WORKSPACE_REQUIRED",
+            "startBrokerRequiredStatus": "VENA_LIVE_START_BROKER_REQUIRED",
+        }
+        for swift_name, c_case in statuses.items():
+            self.assertIn(f"static let {swift_name} = Int32({c_case}.rawValue)", catalog)
+            self.assertIn(f"LiveProviderCatalog.{swift_name}", model)
+
     def test_both_settings_screens_resolve_provider_models_from_shared_catalog(self):
         android = source("app/src/main/java/pl/proactivelive/app/MainActivity.java")
         ios = source("Apple/Sources/App/RootView.swift")
