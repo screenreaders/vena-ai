@@ -1428,7 +1428,6 @@ private struct SettingsView: View {
             }
 
             }
-            }
             if isSettingsSectionVisible(appletID: 3)
                 && SettingsAppletCatalog.appletID(forKey: "shortcuts.shake") == 3 {
             Section(L("settings.shortcuts_section")) {

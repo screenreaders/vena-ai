@@ -24,3 +24,11 @@ class SwiftBraceSyntaxContractTests(unittest.TestCase):
         section = source[start:end]
         self.assertRegex(section, r"            }\s*\n#endif")
         self.assertNotIn("#endif\n            }", section)
+
+    def test_settings_models_section_and_applet_condition_have_balanced_braces(self):
+        source = (ROOT / "Apple/Sources/App/RootView.swift").read_text(encoding="utf-8")
+        start = source.index('            Section(L("settings.models_section")) {')
+        end = source.index("            if isSettingsSectionVisible(appletID: 3)", start)
+        section = source[start:end]
+        outer_closures = sum(line == "            }" for line in section.splitlines())
+        self.assertEqual(outer_closures, 2)
