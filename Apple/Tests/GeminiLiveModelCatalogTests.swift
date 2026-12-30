@@ -98,12 +98,12 @@ final class GeminiLiveModelCatalogTests: XCTestCase {
     }
 
     func testSharedProviderCatalogResolvesExactModelsAndMetadata() {
-        XCTAssertEqual(LiveProviderCatalog.providerID(for: "gpt-live-1.2"), VENA_LIVE_PROVIDER_OPENAI)
-        XCTAssertEqual(LiveProviderCatalog.providerID(for: "qwen3.8-omni-flash-realtime"), VENA_LIVE_PROVIDER_QWEN)
-        XCTAssertEqual(LiveProviderCatalog.providerID(for: "gemini-4-live"), VENA_LIVE_PROVIDER_GEMINI)
-        XCTAssertEqual(LiveProviderCatalog.providerID(for: "unknown"), VENA_LIVE_PROVIDER_INVALID)
-        XCTAssertTrue(LiveProviderCatalog.supports(providerID: VENA_LIVE_PROVIDER_OPENAI, model: "gpt-live-1.2"))
-        XCTAssertFalse(LiveProviderCatalog.supports(providerID: VENA_LIVE_PROVIDER_OPENAI, model: "gpt-live-1.2 "))
+        XCTAssertEqual(LiveProviderCatalog.providerID(for: "gpt-live-1.2"), LiveProviderCatalog.openAIProviderID)
+        XCTAssertEqual(LiveProviderCatalog.providerID(for: "qwen3.8-omni-flash-realtime"), LiveProviderCatalog.qwenProviderID)
+        XCTAssertEqual(LiveProviderCatalog.providerID(for: "gemini-4-live"), LiveProviderCatalog.geminiProviderID)
+        XCTAssertEqual(LiveProviderCatalog.providerID(for: "unknown"), LiveProviderCatalog.invalidProviderID)
+        XCTAssertTrue(LiveProviderCatalog.supports(providerID: LiveProviderCatalog.openAIProviderID, model: "gpt-live-1.2"))
+        XCTAssertFalse(LiveProviderCatalog.supports(providerID: LiveProviderCatalog.openAIProviderID, model: "gpt-live-1.2 "))
         XCTAssertEqual(LiveProviderCatalog.providers.count, 3)
     }
 

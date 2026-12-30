@@ -1316,7 +1316,7 @@ private struct SettingsView: View {
             }
 
 #if os(iOS)
-            if isSettingsSectionVisible(appletID: 2) && draft.liveProviderID == VENA_LIVE_PROVIDER_OPENAI {
+            if isSettingsSectionVisible(appletID: 2) && draft.liveProviderID == LiveProviderCatalog.openAIProviderID {
                 Section("OpenAI — personal test key") {
                     SecureField("OpenAI API key", text: $openAIAPIKey)
                         .textInputAutocapitalization(.never)
@@ -1404,12 +1404,12 @@ private struct SettingsView: View {
                             .tag(item.id)
                     }
                 }
-                .disabled(model.liveModels.isEmpty || draft.liveProviderID != VENA_LIVE_PROVIDER_GEMINI)
-                if draft.liveProviderID == VENA_LIVE_PROVIDER_QWEN {
+                .disabled(model.liveModels.isEmpty || draft.liveProviderID != LiveProviderCatalog.geminiProviderID)
+                if draft.liveProviderID == LiveProviderCatalog.qwenProviderID {
                     TextField(L("settings.qwen_region"), text: $draft.qwenRegion)
                     TextField(L("settings.qwen_workspace"), text: $draft.qwenWorkspace)
                     Text(L("settings.provider_unavailable")).font(.footnote)
-                } else if draft.liveProviderID == VENA_LIVE_PROVIDER_OPENAI {
+                } else if draft.liveProviderID == LiveProviderCatalog.openAIProviderID {
                     Text("Direct OpenAI WebRTC personal test path; store a separate OpenAI key above.")
                         .font(.footnote)
                 }

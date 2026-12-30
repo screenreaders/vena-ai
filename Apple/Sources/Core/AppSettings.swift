@@ -120,7 +120,7 @@ struct AppSettings: Codable, Equatable, Sendable {
         systemInstruction = Self.defaultSystemInstruction(for: languageCode)
         greeting = Self.defaultGreeting(for: languageCode)
         liveModelName = "gemini-4-live"
-        liveProviderID = VENA_LIVE_PROVIDER_GEMINI
+        liveProviderID = LiveProviderCatalog.geminiProviderID
     }
 
     init(from decoder: Decoder) throws {
@@ -139,7 +139,7 @@ struct AppSettings: Codable, Equatable, Sendable {
         greeting = try values.decodeIfPresent(String.self, forKey: .greeting) ?? Self.defaultGreeting(for: languageCode)
         liveModelName = try values.decodeIfPresent(String.self, forKey: .liveModelName) ?? "gemini-4-live"
         let decodedProvider = try values.decodeIfPresent(Int32.self, forKey: .liveProviderID) ?? LiveProviderCatalog.providerID(for: liveModelName)
-        liveProviderID = LiveProviderCatalog.providers.contains(where: { $0.id == decodedProvider }) ? decodedProvider : VENA_LIVE_PROVIDER_INVALID
+        liveProviderID = LiveProviderCatalog.providers.contains(where: { $0.id == decodedProvider }) ? decodedProvider : LiveProviderCatalog.invalidProviderID
         qwenRegion = try values.decodeIfPresent(String.self, forKey: .qwenRegion) ?? ""
         qwenWorkspace = try values.decodeIfPresent(String.self, forKey: .qwenWorkspace) ?? ""
         voiceName = try values.decodeIfPresent(String.self, forKey: .voiceName) ?? ""

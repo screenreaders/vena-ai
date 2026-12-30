@@ -11,11 +11,16 @@ struct LiveProvider: Identifiable, Equatable {
 }
 
 enum LiveProviderCatalog {
+    static let invalidProviderID: Int32 = VENA_LIVE_PROVIDER_INVALID.rawValue
+    static let geminiProviderID: Int32 = VENA_LIVE_PROVIDER_GEMINI.rawValue
+    static let openAIProviderID: Int32 = VENA_LIVE_PROVIDER_OPENAI.rawValue
+    static let qwenProviderID: Int32 = VENA_LIVE_PROVIDER_QWEN.rawValue
+
     static let providers: [LiveProvider] = {
         (0..<vena_live_provider_count()).compactMap { index in
             let id = vena_live_provider_id_at(index)
             var descriptor = vena_live_provider_descriptor()
-            guard id != VENA_LIVE_PROVIDER_INVALID, vena_live_provider_get(id, &descriptor) == 1,
+            guard id != invalidProviderID, vena_live_provider_get(id, &descriptor) == 1,
                   let key = descriptor.provider_key, let name = descriptor.display_name,
                   let model = descriptor.fixed_model_id else { return nil }
             return LiveProvider(id: id, key: String(cString: key), name: String(cString: name),

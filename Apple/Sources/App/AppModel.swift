@@ -167,7 +167,7 @@ final class AppModel: ObservableObject {
             AppLocalization.setLanguage(loadedSettings.languageCode)
             settings = loadedSettings
             let resolvedProvider = LiveProviderCatalog.providerID(for: loadedSettings.liveModelName)
-            if resolvedProvider != VENA_LIVE_PROVIDER_INVALID {
+            if resolvedProvider != LiveProviderCatalog.invalidProviderID {
                 settings.liveProviderID = resolvedProvider
             }
 #if canImport(MWDATCore) && canImport(MWDATCamera)
@@ -184,9 +184,9 @@ final class AppModel: ObservableObject {
         let previousSettings = settings
         do {
             let resolvedProvider = LiveProviderCatalog.providerID(for: newSettings.liveModelName)
-            guard resolvedProvider != VENA_LIVE_PROVIDER_INVALID,
+            guard resolvedProvider != LiveProviderCatalog.invalidProviderID,
                   newSettings.liveProviderID == resolvedProvider,
-                  (resolvedProvider != VENA_LIVE_PROVIDER_QWEN || (!newSettings.qwenRegion.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !newSettings.qwenWorkspace.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)) else {
+                  (resolvedProvider != LiveProviderCatalog.qwenProviderID || (!newSettings.qwenRegion.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !newSettings.qwenWorkspace.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)) else {
                 presentedError = "Provider/model mismatch or required Qwen region/workspace is missing."
                 return
             }
@@ -912,7 +912,7 @@ final class AppModel: ObservableObject {
         let providerID = settings.liveProviderID
         let storedKeys: [String]
         do {
-            if providerID == VENA_LIVE_PROVIDER_OPENAI {
+            if providerID == LiveProviderCatalog.openAIProviderID {
                 storedKeys = try openAIKeyStore.read().map { [$0] } ?? []
             } else {
                 storedKeys = try keyStore.readAll()
@@ -927,7 +927,7 @@ final class AppModel: ObservableObject {
             providerID: settings.liveProviderID,
             modelUTF8: Array(settings.liveModelName.utf8),
             hasAPIKey: !storedKeys.isEmpty,
-            hasBroker: providerID == VENA_LIVE_PROVIDER_OPENAI,
+            hasBroker: providerID == LiveProviderCatalog.openAIProviderID,
             hasRegion: !settings.qwenRegion.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
             hasWorkspace: !settings.qwenWorkspace.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         )
@@ -1021,7 +1021,7 @@ final class AppModel: ObservableObject {
                 "Gemini video setup: videoEnabled=\(configuration.videoEnabled) " +
                 "proactiveVideo=\(configuration.videoEnabled) turnCoverage=\(turnCoverage)"
             )
-            activeConnectionAPIKeys = settings.liveProviderID == VENA_LIVE_PROVIDER_OPENAI ? nil : apiKeys
+            activeConnectionAPIKeys = settings.liveProviderID == LiveProviderCatalog.openAIProviderID ? nil : apiKeys
             try await transport.connect(apiKeys: apiKeys, configuration: configuration)
         } catch {
             await finishWithError(error)

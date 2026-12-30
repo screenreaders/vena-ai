@@ -66,6 +66,29 @@ class SharedProviderReadinessCallPathTests(unittest.TestCase):
         self.assertIn(fixture, gradle)
         self.assertIn("../" + fixture, apple_project)
 
+    def test_swift_provider_enum_cases_are_explicitly_converted_to_int32(self):
+        paths = [
+            "Apple/Sources/App/LiveProviderCatalog.swift",
+            "Apple/Sources/App/AppModel.swift",
+            "Apple/Sources/App/RootView.swift",
+            "Apple/Sources/Core/AppSettings.swift",
+            "Apple/Tests/GeminiLiveModelCatalogTests.swift",
+        ]
+        tokens = [
+            "VENA_LIVE_PROVIDER_INVALID",
+            "VENA_LIVE_PROVIDER_GEMINI",
+            "VENA_LIVE_PROVIDER_OPENAI",
+            "VENA_LIVE_PROVIDER_QWEN",
+        ]
+        for path in paths:
+            text = source(path)
+            for token in tokens:
+                self.assertEqual(
+                    text.count(token),
+                    text.count(token + ".rawValue"),
+                    f"{path} must convert {token} to its Int32 raw value",
+                )
+
     def test_android_and_ios_route_gpt_live_through_their_live_transports(self):
         activity = source("app/src/main/java/pl/proactivelive/app/MainActivity.java")
         android_call = source("app/src/main/java/pl/proactivelive/app/ActiveCall.java")
