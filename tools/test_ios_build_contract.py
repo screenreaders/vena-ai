@@ -663,7 +663,9 @@ class AccessibilitySelectorContractTests(unittest.TestCase):
         self.assertIn("current=\\(String(describing: toggle.value))", toggle_test)
         self.assertIn("isHittable=\\(toggle.isHittable)", toggle_test)
 
-        self.assertIn("try app.performAccessibilityAudit()", ui_tests)
+        self.assertIn("try app.performAccessibilityAudit { issue in", ui_tests)
+        self.assertIn("findings.append(issue.auditType.rawValue)", ui_tests)
+        self.assertIn("return true", ui_tests, "The audit handler must collect each finding, not discard the audit.")
         self.assertIn("XCTAssertTrue(findings.isEmpty", ui_tests, "Any collected audit finding must still fail the test.")
         self.assertNotIn(".all.subtracting(.dynamicType)", ui_tests, "The accessibility audit must not exclude Dynamic Type checks.")
         self.assertIn('"-ProactiviewAppLanguage", "pl"', ui_tests)

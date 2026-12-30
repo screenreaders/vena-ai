@@ -278,8 +278,12 @@ final class AccessibilityAuditTests: XCTestCase {
         XCTAssertFalse(element(identifier: "home.help").exists)
         XCTAssertFalse(element(identifier: "home.diagnostics").exists)
 
-        let findings = try app.performAccessibilityAudit()
-        XCTAssertTrue(findings.isEmpty, findings.map(\.description).joined(separator: "\n"))
+        var findings: [String] = []
+        try app.performAccessibilityAudit { issue in
+            findings.append(issue.auditType.rawValue)
+            return true
+        }
+        XCTAssertTrue(findings.isEmpty, findings.joined(separator: "\n"))
     }
 
     func testSecondaryPagesAreAvailableFromSettings() throws {
