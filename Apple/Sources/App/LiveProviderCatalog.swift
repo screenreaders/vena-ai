@@ -10,6 +10,11 @@ struct LiveProvider: Identifiable, Equatable {
     let requiredFields: UInt32
 }
 
+struct LiveProviderSelection: Equatable {
+    let providerID: Int32
+    let modelID: String
+}
+
 enum LiveProviderCatalog {
     static let invalidProviderID: Int32 = Int32(VENA_LIVE_PROVIDER_INVALID.rawValue)
     static let geminiProviderID: Int32 = Int32(VENA_LIVE_PROVIDER_GEMINI.rawValue)
@@ -44,6 +49,24 @@ enum LiveProviderCatalog {
         return bytes.withUnsafeBufferPointer {
             vena_live_provider_model_supported(providerID, $0.baseAddress, $0.count) == 1
         }
+    }
+
+    static func normalizedSelection(providerID: Int32, model: String) -> LiveProviderSelection {
+        if let selectedProvider = providers.first(where: { $0.id == providerID }) {
+            if supports(providerID: selectedProvider.id, model: model) {
+                return LiveProviderSelection(providerID: selectedProvider.id, modelID: model)
+            }
+            let fallbackModel = selectedProvider.fixedModelID.isEmpty
+                ? "gemini-4-live"
+                : selectedProvider.fixedModelID
+            return LiveProviderSelection(providerID: selectedProvider.id, modelID: fallbackModel)
+        }
+
+        let inferredProvider = providerID(for: model)
+        if inferredProvider != invalidProviderID {
+            return LiveProviderSelection(providerID: inferredProvider, modelID: model)
+        }
+        return LiveProviderSelection(providerID: geminiProviderID, modelID: "gemini-4-live")
     }
 
     static func startStatus(providerID: Int32, modelUTF8: [UInt8], hasAPIKey: Bool,

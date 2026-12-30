@@ -1246,6 +1246,61 @@ private struct SettingsView: View {
             }
 #endif
             if isSettingsSectionVisible(appletID: 2) {
+            if SettingsAppletCatalog.appletID(forKey: "models.provider") == 2 {
+            Section(L("settings.models_section")) {
+                Picker(L("settings.live_provider"), selection: $draft.liveProviderID) {
+                    ForEach(LiveProviderCatalog.providers) { provider in
+                        Text(provider.name).tag(provider.id)
+                    }
+                }
+                .accessibilityIdentifier("settings.live-provider")
+                .onChange(of: draft.liveProviderID) { _, providerID in
+                    guard let provider = LiveProviderCatalog.providers.first(where: { $0.id == providerID }) else { return }
+                    if !provider.fixedModelID.isEmpty {
+                        draft.liveModelName = provider.fixedModelID
+                    } else if !LiveProviderCatalog.supports(providerID: providerID, model: draft.liveModelName) {
+                        draft.liveModelName = model.liveModels.first(where: {
+                            LiveProviderCatalog.supports(providerID: providerID, model: $0.id)
+                        })?.id ?? "gemini-4-live"
+                    }
+                }
+                if draft.liveProviderID == LiveProviderCatalog.geminiProviderID {
+                    Picker(L("settings.live_model"), selection: $draft.liveModelName) {
+                        if !model.liveModels.contains(where: { $0.id == draft.liveModelName }) {
+                            Text(draft.liveModelName).tag(draft.liveModelName)
+                        }
+                        ForEach(model.liveModels) { item in
+                            Text(item.displayName).tag(item.id)
+                        }
+                    }
+                    .accessibilityIdentifier("settings.live-model")
+                } else if let provider = LiveProviderCatalog.providers.first(where: { $0.id == draft.liveProviderID }) {
+                    Text("\(provider.name): \(provider.fixedModelID)")
+                        .accessibilityIdentifier("settings.live-model")
+                }
+                TextField(L("settings.greeting"), text: $draft.greeting)
+                if draft.liveProviderID == LiveProviderCatalog.qwenProviderID {
+                    TextField(L("settings.qwen_region"), text: $draft.qwenRegion)
+                    TextField(L("settings.qwen_workspace"), text: $draft.qwenWorkspace)
+                    Text(L("settings.provider_unavailable")).font(.footnote)
+                } else if draft.liveProviderID == LiveProviderCatalog.openAIProviderID {
+                    Text("Direct OpenAI WebRTC personal test path; store a separate OpenAI key in the OpenAI key section below.")
+                        .font(.footnote)
+                }
+                Button(L("settings.refresh_live_models")) { Task { await model.refreshLiveModels() } }
+                if model.liveModels.isEmpty && !model.isLoadingLiveModels {
+                    Text(L("settings.live_models_empty"))
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+                if model.isLoadingLiveModels {
+                    ProgressView(L("settings.live_models_refreshing"))
+                        .accessibilityAddTraits(.updatesFrequently)
+                }
+                Toggle(L("settings.system_instruction"), isOn: $draft.systemInstructionEnabled)
+                    .accessibilityIdentifier("settings.system-instruction-enabled")
+            }
+            }
             Section(L("settings.api_section")) {
                 DisclosureGroup("Gemini", isExpanded: $isGeminiSettingsExpanded) {
                     apiKeyField
@@ -1380,54 +1435,6 @@ private struct SettingsView: View {
             }
 
 #endif
-            if isSettingsSectionVisible(appletID: 2)
-                && SettingsAppletCatalog.appletID(forKey: "models.provider") == 2 {
-            Section(L("settings.models_section")) {
-                TextField(L("settings.greeting"), text: $draft.greeting)
-                Picker(L("settings.live_provider"), selection: $draft.liveProviderID) {
-                    ForEach(LiveProviderCatalog.providers) { provider in
-                        Text(provider.name).tag(provider.id)
-                    }
-                }
-                .accessibilityIdentifier("settings.live-provider")
-                .onChange(of: draft.liveProviderID) { _, providerID in
-                    guard let provider = LiveProviderCatalog.providers.first(where: { $0.id == providerID }) else { return }
-                    if !provider.fixedModelID.isEmpty {
-                        draft.liveModelName = provider.fixedModelID
-                    } else if !LiveProviderCatalog.supports(providerID: providerID, model: draft.liveModelName) {
-                        draft.liveModelName = model.liveModels.first?.id ?? "gemini-4-live"
-                    }
-                }
-                Picker(L("settings.live_model"), selection: $draft.liveModelName) {
-                    ForEach(model.liveModels) { item in
-                        Text(item.displayName)
-                            .tag(item.id)
-                    }
-                }
-                .disabled(model.liveModels.isEmpty || draft.liveProviderID != LiveProviderCatalog.geminiProviderID)
-                if draft.liveProviderID == LiveProviderCatalog.qwenProviderID {
-                    TextField(L("settings.qwen_region"), text: $draft.qwenRegion)
-                    TextField(L("settings.qwen_workspace"), text: $draft.qwenWorkspace)
-                    Text(L("settings.provider_unavailable")).font(.footnote)
-                } else if draft.liveProviderID == LiveProviderCatalog.openAIProviderID {
-                    Text("Direct OpenAI WebRTC personal test path; store a separate OpenAI key above.")
-                        .font(.footnote)
-                }
-                Button(L("settings.refresh_live_models")) { Task { await model.refreshLiveModels() } }
-                if model.liveModels.isEmpty && !model.isLoadingLiveModels {
-                    Text(L("settings.live_models_empty"))
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                }
-                if model.isLoadingLiveModels {
-                    ProgressView(L("settings.live_models_refreshing"))
-                        .accessibilityAddTraits(.updatesFrequently)
-                }
-                Toggle(L("settings.system_instruction"), isOn: $draft.systemInstructionEnabled)
-                    .accessibilityIdentifier("settings.system-instruction-enabled")
-            }
-
-            }
             if isSettingsSectionVisible(appletID: 3)
                 && SettingsAppletCatalog.appletID(forKey: "shortcuts.shake") == 3 {
             Section(L("settings.shortcuts_section")) {

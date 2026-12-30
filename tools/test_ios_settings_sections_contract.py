@@ -6,10 +6,21 @@ SOURCE = (ROOT / "Apple/Sources/App/RootView.swift").read_text()
 
 
 class IOSSettingsSectionsContract(unittest.TestCase):
+    def test_settings_applet_names_default_provider_and_model(self):
+        catalog = (ROOT / "Apple/Sources/App/SettingsAppletCatalog.swift").read_text()
+        self.assertIn('2: ("settings.models_section", "sparkles", .models)', catalog)
+        settings = SOURCE[SOURCE.index("private struct SettingsView"):]
+        self.assertIn('Picker(L("settings.live_provider")', settings)
+        self.assertIn('Picker(L("settings.live_model")', settings)
+        polish = (ROOT / "Apple/Resources/pl.lproj/Localizable.strings").read_text()
+        self.assertIn('"settings.models_section" = "Domyślny dostawca AI i model (Gemini/OpenAI)";', polish)
+        self.assertIn('"settings.live_provider" = "Domyślny dostawca rozmów na żywo";', polish)
+        self.assertIn('"settings.live_model" = "Domyślny model Gemini Live";', polish)
+
     def test_settings_sections_are_grouped_without_duplicate_data_controls(self):
         expected = [
-            'Section(L("settings.speech_section"))',
             'Section(L("settings.models_section"))',
+            'Section(L("settings.speech_section"))',
             'Section(L("settings.shortcuts_section"))',
             'Section(L("settings.integrations_section"))',
             'Section(L("settings.about_section"))',

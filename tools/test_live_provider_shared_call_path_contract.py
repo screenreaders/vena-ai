@@ -18,12 +18,26 @@ class SharedProviderReadinessCallPathTests(unittest.TestCase):
     def test_ios_settings_do_not_require_qwen_runtime_fields_to_save(self):
         model = source("Apple/Sources/App/AppModel.swift")
         save = section(model, "func saveSettings(", "func startMetaRegistration() async")
-        self.assertIn("newSettings.liveProviderID == resolvedProvider", save)
+        self.assertIn("LiveProviderCatalog.normalizedSelection", save)
+        self.assertNotIn("Provider/model mismatch.", save)
         self.assertNotIn("newSettings.qwenRegion", save)
         self.assertNotIn("newSettings.qwenWorkspace", save)
         start = section(model, "func startConversation(", "func endConversation() async")
         self.assertIn("hasRegion:", start)
         self.assertIn("hasWorkspace:", start)
+
+    def test_gemini_catalog_refresh_does_not_replace_another_provider_model(self):
+        model = source("Apple/Sources/App/AppModel.swift")
+        refresh = section(model, "private func applyLiveModels(", "func refreshLiveModels()")
+        self.assertIn("settings.liveProviderID == LiveProviderCatalog.geminiProviderID", refresh)
+
+    def test_ios_default_provider_and_model_are_first_in_the_models_applet(self):
+        ios = source("Apple/Sources/App/RootView.swift")
+        model_section = ios.index('Section(L("settings.models_section"))')
+        api_section = ios.index('Section(L("settings.api_section"))')
+        self.assertLess(model_section, api_section)
+        self.assertIn('.accessibilityIdentifier("settings.live-provider")', ios[model_section:api_section])
+        self.assertIn('.accessibilityIdentifier("settings.live-model")', ios[model_section:api_section])
 
     def test_android_preflights_before_requesting_permissions(self):
         activity = source("app/src/main/java/pl/proactivelive/app/MainActivity.java")

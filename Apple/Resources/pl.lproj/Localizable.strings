@@ -84,10 +84,10 @@
 "settings.get_key" = "Utwórz klucz API w Google AI Studio";
 "settings.conversation_section" = "Mowa";
 "settings.speech_section" = "Mowa";
-"settings.models_section" = "Modele AI";
+"settings.models_section" = "Domyślny dostawca AI i model (Gemini/OpenAI)";
 "settings.greeting" = "Powitanie";
-"settings.live_model" = "Model Gemini Live";
-"settings.live_provider" = "Dostawca rozmów na żywo";
+"settings.live_model" = "Domyślny model Gemini Live";
+"settings.live_provider" = "Domyślny dostawca rozmów na żywo";
 "settings.qwen_region" = "Region Qwen";
 "settings.qwen_workspace" = "Identyfikator przestrzeni Qwen";
 "settings.provider_unavailable" = "Bezpieczne połączenie z dostawcą nie jest skonfigurowane. Rozmowy są wyłączone.";

@@ -26,9 +26,16 @@ class AndroidProviderKeySectionsContract(unittest.TestCase):
             gemini_position,
             "The provider/model selector must be the first control before separate provider credentials.",
         )
-        polish = (ROOT / "app/src/main/res/values-pl/strings.xml").read_text(encoding="utf-8")
+        polish_path = ROOT / "app/src/main/res/values-pl/strings.xml"
+        polish = polish_path.read_text(encoding="utf-8")
+        polish_root = ET.parse(polish_path).getroot()
+        models_entry = next(
+            item.text for item in polish_root.findall("string")
+            if item.attrib.get("name") == "settings_section_models"
+        )
+        self.assertEqual(models_entry, "Domyślny dostawca AI i model (Gemini/OpenAI)")
         english = (ROOT / "app/src/main/res/values/strings.xml").read_text(encoding="utf-8")
-        self.assertIn("Zmień dostawcę lub model", polish)
+        self.assertIn("Zmień domyślnego dostawcę lub model", polish)
         self.assertIn("Change live provider or model", english)
 
     def test_gemini_openai_and_alibaba_have_distinct_visible_sections(self):

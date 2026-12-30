@@ -331,6 +331,13 @@ final class AccessibilityAuditTests: XCTestCase {
             applet.tap()
 
             let control = element(identifier: controlID)
+            if appletID == "2" {
+                let provider = element(identifier: "settings.live-provider")
+                let model = element(identifier: "settings.live-model")
+                XCTAssertTrue(provider.waitForExistence(timeout: 5), "Model applet must expose the default provider immediately.")
+                XCTAssertTrue(provider.isHittable, "Default provider must be reachable without scrolling past API-key settings.")
+                XCTAssertTrue(model.waitForExistence(timeout: 5), "Model applet must expose the selected model.")
+            }
             scrollToHittable(control, attempts: 16)
             XCTAssertTrue(control.waitForExistence(timeout: 5), "Applet \(appletID) did not expose \(controlID).")
             XCTAssertTrue(control.isHittable, "Control \(controlID) is not reachable in applet \(appletID).")

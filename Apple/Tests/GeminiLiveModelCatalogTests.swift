@@ -135,7 +135,7 @@ final class GeminiLiveModelCatalogTests: XCTestCase {
             XCTAssertEqual(actual, expected, String(fields[0]))
         }
         XCTAssertEqual(caseIDs, [
-            "GEMINI_NO_KEY", "GEMINI_READY", "OPENAI_NO_BROKER", "OPENAI_READY", "QWEN_NO_BROKER",
+            "GEMINI_NO_KEY", "GEMINI_READY", "OPENAI_NO_KEY", "OPENAI_READY", "QWEN_NO_BROKER",
             "QWEN_NO_REGION", "QWEN_NO_WORKSPACE", "QWEN_READY", "INVALID_PROVIDER",
             "MODEL_MISMATCH", "EMBEDDED_NUL", "EMPTY_MODEL"
         ])

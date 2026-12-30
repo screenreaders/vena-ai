@@ -164,12 +164,18 @@ final class AppModel: ObservableObject {
 
         do {
             let loadedSettings = try await settingsStore.load()
-            AppLocalization.setLanguage(loadedSettings.languageCode)
-            settings = loadedSettings
-            let resolvedProvider = LiveProviderCatalog.providerID(for: loadedSettings.liveModelName)
-            if resolvedProvider != LiveProviderCatalog.invalidProviderID {
-                settings.liveProviderID = resolvedProvider
+            let selection = LiveProviderCatalog.normalizedSelection(
+                providerID: loadedSettings.liveProviderID,
+                model: loadedSettings.liveModelName
+            )
+            var normalizedSettings = loadedSettings
+            normalizedSettings.liveProviderID = selection.providerID
+            normalizedSettings.liveModelName = selection.modelID
+            if normalizedSettings != loadedSettings {
+                await persistNormalizedLiveProviderSettings(normalizedSettings)
             }
+            AppLocalization.setLanguage(normalizedSettings.languageCode)
+            settings = normalizedSettings
 #if canImport(MWDATCore) && canImport(MWDATCamera)
             metaWearables.startMonitoring()
 #endif
@@ -183,14 +189,13 @@ final class AppModel: ObservableObject {
     func saveSettings(_ newSettings: AppSettings) async {
         let previousSettings = settings
         do {
-            let resolvedProvider = LiveProviderCatalog.providerID(for: newSettings.liveModelName)
-            guard resolvedProvider != LiveProviderCatalog.invalidProviderID,
-                  newSettings.liveProviderID == resolvedProvider else {
-                presentedError = "Provider/model mismatch."
-                return
-            }
+            let selection = LiveProviderCatalog.normalizedSelection(
+                providerID: newSettings.liveProviderID,
+                model: newSettings.liveModelName
+            )
             var validatedSettings = newSettings
-            validatedSettings.liveProviderID = resolvedProvider
+            validatedSettings.liveProviderID = selection.providerID
+            validatedSettings.liveModelName = selection.modelID
             try await settingsStore.save(validatedSettings)
             AppLocalization.setLanguage(validatedSettings.languageCode)
             settings = validatedSettings
@@ -242,6 +247,11 @@ final class AppModel: ObservableObject {
         } catch {
             presentedError = error.localizedDescription
         }
+    }
+
+    private func persistNormalizedLiveProviderSettings(_ normalizedSettings: AppSettings) async {
+        do { try await settingsStore.save(normalizedSettings) }
+        catch { diagnostic("settings_provider_model_migration_write_failed") }
     }
 
 #if canImport(MWDATCore) && canImport(MWDATCamera)
@@ -826,7 +836,8 @@ final class AppModel: ObservableObject {
 
     private func applyLiveModels(_ models: [GeminiLiveModel]) async {
         liveModels = models
-        guard !models.isEmpty,
+        guard settings.liveProviderID == LiveProviderCatalog.geminiProviderID,
+              !models.isEmpty,
               !models.contains(where: { $0.id == settings.liveModelName }) else { return }
         let fallback = models.first(where: { $0.id == "gemini-4-live" }) ?? models[0]
         var updatedSettings = settings

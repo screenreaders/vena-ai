@@ -4,7 +4,7 @@
     <string name="start_call">Rozpocznij rozmowę</string>
     <string name="shortcut_short">Rozmowa z Gemini</string>
     <string name="settings">Ustawienia</string>
-    <string name="settings_section_models">Modele i połączenie</string>
+    <string name="settings_section_models">Domyślny dostawca AI i model (Gemini/OpenAI)</string>
     <string name="settings_provider_gemini">Gemini</string>
     <string name="settings_provider_openai">GPT-Live (OpenAI)</string>
     <string name="settings_provider_alibaba">Alibaba Cloud — Qwen</string>
@@ -17,8 +17,8 @@
     <string name="settings_section_about">Plan i informacje</string>
     <string name="settings_greeting">Powitanie Gemini na początku rozmowy</string>
     <string name="settings_greeting_default">Cześć! W czym mogę pomóc?</string>
-    <string name="settings_live_model">Model Gemini Live</string>
-    <string name="settings_live_provider">Dostawca rozmów na żywo</string>
+    <string name="settings_live_model">Domyślny model Gemini Live</string>
+    <string name="settings_live_provider">Domyślny dostawca rozmów na żywo</string>
     <string name="settings_live_model_info">Wybierz model obsługujący wideo, dostępny dla każdego klucza API.</string>
     <string name="settings_openai_api_key">Klucz API OpenAI</string>
     <string name="settings_openai_api_key_create">Utwórz klucz API OpenAI</string>
@@ -43,7 +43,7 @@
     <string name="live_provider_broker_required">%1$s: wymagany broker tokenów lub konfiguracja nie są podłączone. Nie uruchomiono rozmowy.</string>
     <string name="live_provider_region_required">Przed rozpoczęciem rozmowy wpisz region Qwen.</string>
     <string name="live_provider_workspace_required">Przed rozpoczęciem rozmowy wpisz identyfikator przestrzeni Qwen.</string>
-    <string name="settings_live_model_selected">Zmień dostawcę lub model (wybrany: %1$s)</string>
+    <string name="settings_live_model_selected">Zmień domyślnego dostawcę lub model (wybrany: %1$s)</string>
     <string name="settings_live_model_loading">Wczytywanie modeli…</string>
     <string name="settings_live_model_empty">Brak zgodnych modeli Live dostępnych dla wszystkich kluczy API.</string>
     <string name="settings_live_model_error">Nie udało się wczytać zgodnych modeli Live.</string>

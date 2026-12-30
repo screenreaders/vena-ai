@@ -1,3 +1,11 @@
+## Bieżące ustalenie widoczności ustawień Gemini/OpenAI — 30.12.2026
+
+- Zgłoszenie Waldka: nie widać w Ustawieniach możliwości ustawienia domyślnego Gemini/OpenAI. Kod miał już selektor w aplecie modeli, ale polskie nazwy wejścia były ogólne: Android „Modele i połączenie”, iOS „Modele AI”.
+- Test-first: kontrakty Android/iOS odrzuciły stare etykiety; zmieniono etykietę apletu/sekcji na „Domyślny dostawca AI i model (Gemini/OpenAI)”. Wewnątrz pozostają jawne kontrolki dostawcy i modelu; OpenAI nadal pokazuje stały model z katalogu, nie osobny picker.
+- Po zmianie: celowane kontrakty 9/9, pełna suite Python 259/259, `git diff --check` czysty. Android `:app:testDebugUnitTest :app:assembleDebug --rerun-tasks` zakończył się powodzeniem; raport Gradle: 97 testów, 0 błędów, 0 pominiętych. APK debug `app/build/outputs/apk/debug/app-debug.apk`, package `info.screenreaders.vena`, versionCode 48, versionName `0.1.20+build.34`, 36 716 512 B, SHA-256 `2713c6afe9afa9df8efba23cfb74cc132ed66531aeec43f5c021eebaaf23a1a1`; podpis v2 zweryfikowany. `aapt2` potwierdza w APK polski tekst `Domyślny dostawca AI i model (Gemini/OpenAI)`. APK nie zainstalowano.
+- iOS Actions dla bieżącego kandydata jeszcze nie wykonano. Świeży odczyt ADB: jedno urządzenie Samsung, ekran `Dozing`, ekran blokady aktywny; nie otwierano aplikacji ani nie zmieniano fokusu. Brak świeżego pomiaru UI na urządzeniu. Lokalnie brak `xcodebuild`/Swift, więc kompilacja i testy iOS wymagają Actions.
+- Pełny diff 13 śledzonych plików został przejrzany; `git diff --check` jest czysty. Następne kroki: opublikować wyłącznie powiązane zmiany do dozwolonej gałęzi i odebrać Actions dla nowego SHA. Test UI Samsunga pozostaje wstrzymany do obudzenia/odblokowania ekranu.
+
 ## Odbiór poprawki ustawień modelu Gemini/OpenAI — 30.12.2026
 
 - Potwierdzona wada iOS: `AppModel.saveSettings` odrzucał zapis ustawień z providerem Qwen, gdy pola region/workspace były puste. Te pola są edytowane w tym samym formularzu, a gotowość Qwen jest już sprawdzana osobno przy rozpoczęciu rozmowy. Błąd powodował modal walidacji; w runie `52744383937` zasłonił też kontrolki appletu ustawień.
