@@ -280,7 +280,7 @@ final class AccessibilityAuditTests: XCTestCase {
 
         var findings: [String] = []
         try app.performAccessibilityAudit { issue in
-            findings.append(issue.auditType.rawValue)
+            findings.append(String(issue.auditType.rawValue))
             return true
         }
         XCTAssertTrue(findings.isEmpty, findings.joined(separator: "\n"))
