@@ -32,7 +32,7 @@ final class LiveCallTransport {
                     self.continuation?.yield(event)
                     if case .ended = event { self.finishStream(emitEnded: false) }
                 case let .failure(error):
-                    self.finishStream(error: error)
+                    self.finishStream(emitEnded: false, error: error)
                 }
             }
             openAI = transport
@@ -51,7 +51,7 @@ final class LiveCallTransport {
                         }
                     }
                 } catch {
-                    self?.finishStream(error: error)
+                    self?.finishStream(emitEnded: false, error: error)
                 }
             }
             try await gemini.connect(apiKeys: apiKeys, configuration: configuration)

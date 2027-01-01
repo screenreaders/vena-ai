@@ -63,6 +63,10 @@ class OpenAILiveTransportContractTests(unittest.TestCase):
         self.assertIn("backend = .openAI", source)
         self.assertIn("backend = .gemini", source)
 
+    def test_error_completion_marks_stream_finished_without_ended_event(self):
+        self.assertIn("self.finishStream(emitEnded: false, error: error)", self.call_transport)
+        self.assertIn("self?.finishStream(emitEnded: false, error: error)", self.call_transport)
+
     def test_native_close_waits_for_session_finalization_or_timeout(self):
         self.assertIn("func close() async", self.transport)
         self.assertIn('case "session.closed":', self.transport)
