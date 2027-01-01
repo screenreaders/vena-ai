@@ -27,6 +27,13 @@ class AndroidGptLiveContractTests(unittest.TestCase):
         self.assert_has(openai_branch, "new OpenAiLiveTransport", "OpenAI branch")
         self.assertNotIn("new GeminiLive", openai_branch)
 
+    def test_openai_light_tool_is_gated_by_available_phone_flash(self):
+        active = (APP / "ActiveCall.java").read_text(encoding="utf-8")
+        flashlight = (APP / "PhoneFlashlight.java").read_text(encoding="utf-8")
+        self.assertIn("cameraAllowed && flashlight.hasFlash()", active)
+        self.assertIn("boolean hasFlash()", flashlight)
+        self.assertIn("return cameraId != null;", flashlight)
+
     def test_openai_key_is_separate_and_not_validated_as_gemini(self):
         key_store = APP / "OpenAIAPIKeyStore.java"
         self.assertTrue(key_store.exists(), "OpenAI requires a distinct secure key store")

@@ -55,6 +55,27 @@ final class OpenAiLiveTransportTests: XCTestCase {
         XCTAssertEqual(events[1]["type"] as? String, "response.create")
     }
 
+    func testDelegatedFunctionArgumentsReachLocalTools() throws {
+        let tool = try XCTUnwrap(OpenAiLiveEventProtocol.toolCall(from: [
+            "type": "function_call",
+            "call_id": "call-light",
+            "name": "set_device_light",
+            "arguments": #"{"enabled":true}"#
+        ]))
+        XCTAssertEqual(tool.id, "call-light")
+        XCTAssertEqual(tool.name, "set_device_light")
+        XCTAssertEqual(tool.enabled, true)
+    }
+
+    func testMalformedDelegatedFunctionArgumentsAreRejected() {
+        XCTAssertNil(OpenAiLiveEventProtocol.toolCall(from: [
+            "type": "function_call",
+            "call_id": "call-light",
+            "name": "set_device_light",
+            "arguments": "not-json"
+        ]))
+    }
+
     func testHttpErrorDescriptionDoesNotEchoResponseOrKey() {
         let secret = "synthetic-private-value"
         let message = OpenAiLiveError.httpStatus(401).errorDescription ?? ""

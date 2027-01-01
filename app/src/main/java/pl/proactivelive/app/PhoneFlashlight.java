@@ -59,6 +59,10 @@ final class PhoneFlashlight {
         }
     };
 
+    boolean hasFlash() {
+        return cameraId != null;
+    }
+
     boolean isOn() {
         return enabled;
     }

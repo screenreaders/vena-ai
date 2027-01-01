@@ -52,6 +52,28 @@ enum OpenAiLiveEventProtocol {
             ["type": "response.create"]
         ]
     }
+
+    static func toolCall(from item: [String: Any]) -> GeminiServerMessage.ToolCall? {
+        guard item["type"] as? String == "function_call",
+              let id = item["call_id"] as? String, !id.isEmpty,
+              let name = item["name"] as? String, !name.isEmpty else { return nil }
+        var arguments: [String: Any] = [:]
+        if let encoded = item["arguments"] as? String {
+            guard let data = encoded.data(using: .utf8),
+                  let decoded = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+                return nil
+            }
+            arguments = decoded
+        } else if item["arguments"] != nil {
+            return nil
+        }
+        return GeminiServerMessage.ToolCall(
+            id: id,
+            name: name,
+            target: arguments["target"] as? String,
+            enabled: arguments["enabled"] as? Bool
+        )
+    }
 }
 
 @MainActor
@@ -203,9 +225,9 @@ final class OpenAiLiveTransport: NSObject, WKScriptMessageHandler, WKNavigationD
         case "response.event":
             guard let id = event["delegation_id"] as? String, let response = event["event"] as? [String: Any] else { return }
             if response["type"] as? String == "response.output_item.done",
-               let item = response["item"] as? [String: Any], item["type"] as? String == "function_call",
-               let callID = item["call_id"] as? String, let name = item["name"] as? String {
-                pendingTools[id] = .init(id: callID, name: name, target: nil, enabled: nil)
+               let item = response["item"] as? [String: Any],
+               let tool = OpenAiLiveEventProtocol.toolCall(from: item) {
+                pendingTools[id] = tool
             } else if response["type"] as? String == "response.completed",
                       let tool = pendingTools.removeValue(forKey: id) { events(.success(.toolRequested(tool))) }
         default: break

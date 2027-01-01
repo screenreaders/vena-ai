@@ -79,4 +79,35 @@ public final class OpenAiLiveEventProtocolTest {
         assertEquals(OpenAiLiveEventProtocol.Kind.TURN_COMPLETE,
                 protocol.accept(completed).get(0).kind());
     }
+
+    @Test
+    public void functionOutputResumesTheDelegationBeforeTurnComplete() throws Exception {
+        OpenAiLiveEventProtocol protocol = new OpenAiLiveEventProtocol();
+        String delegationId = "delegation-cycle";
+        String callId = "call-cycle";
+        JSONObject toolItem = new JSONObject().put("type", "function_call")
+                .put("call_id", callId).put("name", "take_photo")
+                .put("arguments", "{\"source\":\"camera\"}");
+        JSONObject call = new JSONObject().put("type", "response.event").put("delegation_id", delegationId)
+                .put("event", new JSONObject().put("type", "response.output_item.done").put("item", toolItem));
+        JSONObject completed = new JSONObject().put("type", "response.event").put("delegation_id", delegationId)
+                .put("event", new JSONObject().put("type", "response.completed"));
+
+        assertTrue(protocol.accept(call).isEmpty());
+        OpenAiLiveEventProtocol.Action requested = protocol.accept(completed).get(0);
+        assertEquals(OpenAiLiveEventProtocol.Kind.TOOL_REQUESTED, requested.kind());
+        assertEquals(callId, requested.callId());
+
+        List<JSONObject> outputEvents = OpenAiLiveSessionProtocol.toolOutputEvents(
+                requested.callId(), new JSONObject().put("success", true));
+        assertEquals("response.item.create", outputEvents.get(0).getString("type"));
+        JSONObject output = outputEvents.get(0).getJSONObject("item");
+        assertEquals("function_call_output", output.getString("type"));
+        assertEquals(callId, output.getString("call_id"));
+        assertEquals("response.create", outputEvents.get(1).getString("type"));
+
+        List<OpenAiLiveEventProtocol.Action> finalActions = protocol.accept(completed);
+        assertEquals(1, finalActions.size());
+        assertEquals(OpenAiLiveEventProtocol.Kind.TURN_COMPLETE, finalActions.get(0).kind());
+    }
 }

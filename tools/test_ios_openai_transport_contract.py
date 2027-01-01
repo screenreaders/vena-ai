@@ -45,11 +45,30 @@ class OpenAILiveTransportContractTests(unittest.TestCase):
         native_tests = (ROOT / "Apple/Tests/OpenAiLiveTransportTests.swift").read_text()
         self.assertIn("testTypedTextUsesResponsesInputAndRequestsAReply", native_tests)
 
+    def test_delegated_function_arguments_reach_local_tool_execution(self):
+        protocol = (ROOT / "Apple/Sources/Services/OpenAiLiveTransport.swift").read_text()
+        self.assertIn("OpenAiLiveEventProtocol.toolCall(from: item)", protocol)
+        self.assertIn('target: arguments["target"] as? String', protocol)
+        self.assertIn('enabled: arguments["enabled"] as? Bool', protocol)
+
+    def test_openai_does_not_start_or_close_the_gemini_transport(self):
+        source = (ROOT / "Apple/Sources/Services/LiveCallTransport.swift").read_text()
+        event_stream = source.split("func eventStream() async", 1)[1].split("func connect(", 1)[0]
+        self.assertNotIn("gemini.eventStream()", event_stream)
+        close = source.split("func close() async", 1)[1]
+        openai_close = close.split("case .openAI:", 1)[1].split("case .gemini:", 1)[0]
+        self.assertIn("await openAI?.close()", openai_close)
+        self.assertNotIn("gemini.close()", openai_close)
+        self.assertIn("private enum Backend { case none, gemini, openAI }", source)
+        self.assertIn("backend = .openAI", source)
+        self.assertIn("backend = .gemini", source)
+
     def test_native_close_waits_for_session_finalization_or_timeout(self):
         self.assertIn("func close() async", self.transport)
         self.assertIn('case "session.closed":', self.transport)
         self.assertIn("finishClose()", self.transport)
-        self.assertIn("await openAI.close()", self.call_transport)
+        self.assertIn("await openAI?.close()", self.call_transport)
+        self.assertIn("await gemini.close()", self.call_transport)
 
     def test_openai_key_has_provider_scoped_keychain_and_custom_validation(self):
         self.assertIn('pl.proactivelive.app.openai', self.key_store)

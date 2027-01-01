@@ -109,6 +109,16 @@ public final class OpenAiLiveSessionProtocolTest {
         assertTrue(hasTool(tools, "end_call"));
         assertTrue(hasTool(tools, "take_photo"));
         assertTrue(hasTool(tools, "set_device_light"));
+        assertFalse(session.getJSONObject("delegation").getJSONObject("responses")
+                .getBoolean("parallel_tool_calls"));
+    }
+
+    @Test
+    public void sessionOmitsLightToolWhenPhoneFlashIsUnavailable() throws Exception {
+        JSONObject session = OpenAiLiveSessionProtocol.makeSession(
+                "instruction", "", "marin", List.of(), false);
+        JSONArray tools = session.getJSONObject("delegation").getJSONObject("responses").getJSONArray("tools");
+        assertFalse(hasTool(tools, "set_device_light"));
     }
 
     @Test

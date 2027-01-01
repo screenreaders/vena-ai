@@ -161,17 +161,17 @@ final class ActiveCall implements GeminiLive.Listener, OpenAiLiveTransport.Liste
         transcript = new ArrayList<>(history);
         microphoneState = microphoneAllowed ? MediaState.STARTING : MediaState.OFF;
         cameraState = cameraAllowed ? MediaState.STARTING : MediaState.OFF;
+        flashlight = new PhoneFlashlight(context, main, listener::onStateChanged);
         if (OPENAI_LIVE_MODEL_ID.equals(liveModelId)) {
             gemini = null;
             liveTransport = new OpenAiLiveTransport(context, instruction, greeting, voiceName, history,
-                    cameraAllowed, this);
+                    cameraAllowed && flashlight.hasFlash(), this);
             liveTransport.setListener(this);
         } else {
             gemini = new GeminiLive(liveModelId, instruction, greeting, voiceName, history, this);
             liveTransport = null;
         }
         sounds = CallSounds.get(context);
-        flashlight = new PhoneFlashlight(context, main, listener::onStateChanged);
     }
 
     void start(List<String> keys) {
